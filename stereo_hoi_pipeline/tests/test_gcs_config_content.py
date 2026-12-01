@@ -69,7 +69,7 @@ def test_classify_segments_numeric_order_and_extras():
 
 def test_default_config_is_valid():
     cfg = load_ego_configuration(find_project_root())
-    assert cfg.get("labelling.interval_seconds") == 2 and cfg.get("cropping.cut_seconds") == 12
+    assert cfg.get("labelling.interval_seconds") == 2 and cfg.get("cropping.cut_seconds") == 5
     assert cfg.get("cropping.min_piece_seconds") == 30
     assert cfg.get("cropping.keyframe_snap_max_seconds") == 1
     assert cfg.get("cropping.require_idle_for_no_hands") is True

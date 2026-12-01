@@ -224,7 +224,7 @@ content:
 cropping:
   # A run of consecutive samples that each have a reason to cut (idle, no wearer hand, and the content
   # flags above) spanning >= this (t_last - t_first) is cut (D2, D3). Reasons may mix inside one run.
-  cut_seconds: 12
+  cut_seconds: 5
   min_models_per_decision: 1     # models that must label hands/activity (the QA sheet asks for 2)
   # MediaPipe frequently misses hands in dark, gloved, or fisheye-edge views even while the wearer is
   # actively working. Requiring idle=true prevents false-negative hand dropouts from cutting real work
