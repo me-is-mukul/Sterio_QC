@@ -492,7 +492,8 @@ def test_pipeline_egocam_live_missing_tail_frame_map_passes(tmp_path):
     fm = tmp_path / "bucket" / "raw" / rel / "frame_map.csv"
     lines = [ln for ln in fm.read_text().splitlines() if ln.startswith("segment,") or ln.startswith("0,")]
     fm.write_text("\n".join(lines) + "\n")
-    cfg = config(tmp_path, **{"source.bucket": "b", "source.raw_root": "raw/"})
+    cfg = config(tmp_path, **{"source.bucket": "b", "source.raw_root": "raw/",
+                              "technical.min_recording_seconds": 10, "cropping.min_piece_seconds": 10})
     row, report, out = _run_pipeline(tmp_path, rel, cfg, storage)
     assert row["status"] == "PASS", report["fail_reasons"]
     assert report["technical"]["frame_timing"]["cam0"]["non_monotonic"] == 0
