@@ -53,7 +53,7 @@ _GROUPS = {
     "no_work": "Not real work (staged, home or no work)",
 }
 _MISSING_FILES = {"session_json_present", "first_segment_present", "segments_contiguous", "segment_present",
-                  "core_topics_present"}
+                  "core_topics_present", "frame_map_present", "video_present"}
 _HEADSET = re.compile(r"^SDC\d+$", re.IGNORECASE)
 
 

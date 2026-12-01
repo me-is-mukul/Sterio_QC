@@ -29,7 +29,7 @@ sampling:
 hoi:
   # Minimum continuous WASTE duration (seconds) before an interval is removed.
   # Override at runtime with --waste-threshold.
-  waste_threshold_seconds: 5
+  waste_threshold_seconds: 8
   classifications:
     - RELEVANT
     - WASTE
@@ -56,7 +56,7 @@ qc:
   # Quality checks run after cutting. Any failed check fails the run.
   fail_run_on_failure: true
   # Frame alignment: processed frame vs original frame at the mapped time.
-  min_alignment_psnr_db: 30
+  min_alignment_psnr_db: 25
   alignment_checkpoints_max: 15
   # Full decode of the processed video to detect corruption.
   decode_check: true

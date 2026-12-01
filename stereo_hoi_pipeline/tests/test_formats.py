@@ -466,3 +466,20 @@ def test_pipeline_egocam_live_pass_without_imu(tmp_path):
     assert (out / "recording" / "metadata.json").is_file() and (out / "calibration.json").is_file()
     labels = (out / "labels.csv").read_text()
     assert "moving" in labels                                                     # idle check ran on pictures only
+
+
+def test_pipeline_egocam_live_incomplete_mp4_fails_cleanly(tmp_path):
+    from video_pipeline.reporting.reference_sheet import sheet_row
+
+    storage = LocalStorage(tmp_path / "bucket")
+    rel = make_egocam_live(tmp_path / "bucket", segments=(90, 90))
+    # Simulate an interrupted MP4 write (truncated file without a moov box)
+    (tmp_path / "bucket" / "raw" / rel / "video_live_0001.mp4").write_bytes(b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64)
+    cfg = config(tmp_path, **{"source.bucket": "b", "source.raw_root": "raw/"})
+    row, report, _out = _run_pipeline(tmp_path, rel, cfg, storage)
+    assert row["status"] == "FAIL"
+    assert report["verdict"] == "FAIL"
+    assert any(r["check"] == "core_topics_present" and "no moov box" in r["message"] for r in report["fail_reasons"])
+    assert not report["technical"]["decode"]                                      # skipped full decode on broken segment
+    sheet = sheet_row(row)
+    assert sheet["Status"] == "Rejected" and sheet["Rejection group"] == "Missing data files"

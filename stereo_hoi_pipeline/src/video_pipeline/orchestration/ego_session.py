@@ -486,7 +486,10 @@ def _step_technical(state: State, services: Services) -> dict[str, Any]:
     step = _sample_step(cfg)
     decode = None
     calib_indices: list[int] = []
-    if pairing["ok"] and n > 0:
+    has_missing_parts = any(s.get("missing_topics") for s in summaries)
+    if pairing["ok"] and n > 0 and has_missing_parts:
+        logger.warning("Skipping video decode because one or more segments have missing or unreadable parts.")
+    if pairing["ok"] and n > 0 and not has_missing_parts:
         calib_indices = calibration_frame_indices(n, step, cfg.get("calibration.pairs"))
         settings = DecodeSettings(fps=int(tech["expected_fps"]), sample_step=step,
                                   sample_max_width=cfg.get("labelling.image_max_width"),

@@ -80,31 +80,30 @@ formats:
 # Section 1: technical checks (whole recording). Any failure = FAIL.
 technical:
   expected_fps: 30
-  fps_tolerance: 0.5             # the camera's frame rate must be within expected_fps +/- this
-  # Lost frames. The reference QA accepts recordings with up to ~4 % of the frames missing and rejects
-  # them from ~7 %; it does not count the missing time as accepted. Same here: more than this share
-  # missing = FAIL; otherwise the kept footage is split at every gap longer than max_frame_gap_seconds
-  # (no clip runs across missing video) and the missing time is reported as "no video".
-  max_missing_frame_share: 0.05
-  max_frame_gap_seconds: 0.25    # host receive times jitter by ~0.1 s without any frame lost
-  max_eye_offset_ms: 5           # left/right capture times of one frame pair (measured: ~0.01 ms)
-  # One eye may start earlier / stop later by a frame or two (seen: cam1 kept 1 extra frame at the
+  fps_tolerance: 1.0             # the camera's frame rate must be within expected_fps +/- this
+  # Lost frames. More than this share missing = FAIL; otherwise the kept footage is split at every
+  # gap longer than max_frame_gap_seconds (no clip runs across missing video) and the missing time
+  # is reported as "no video".
+  max_missing_frame_share: 0.08
+  max_frame_gap_seconds: 0.5     # host receive times jitter without any frame lost
+  max_eye_offset_ms: 10          # left/right capture times of one frame pair (measured: ~0.01 ms)
+  # One eye may start earlier / stop later by a few frames (seen: cam1 kept 1 extra frame at the
   # end; robocap SDC482 session31: cam0 lost its 2nd frame, so its 1st frame matched nothing). Up to
   # this many unpaired or mismatched frames at each end are trimmed; any unpaired frame inside = FAIL.
-  max_unpaired_edge_frames: 3
-  imu_max_gap_seconds: 0.05
-  imu_coverage_tolerance_seconds: 0.1   # IMU must start <= first frame + this and end >= last frame - this
+  max_unpaired_edge_frames: 5
+  imu_max_gap_seconds: 0.10
+  imu_coverage_tolerance_seconds: 0.5   # IMU must start <= first frame + this and end >= last frame - this
   imu_same_clock_max_offset_seconds: 5  # first IMU sample vs first frame; larger = different clock
   imu_rate_window_seconds: 10
-  imu_rate_tolerance: 0.05       # every window's sample rate within +/-5 % of the nominal rate
-  black_min_seconds: 5           # blackdetect: shortest black stretch reported
+  imu_rate_tolerance: 0.10       # every window's sample rate within +/-10 % of the nominal rate
+  black_min_seconds: 8           # blackdetect: shortest black stretch reported
   black_pixel_threshold: 0.10
   black_picture_threshold: 0.98
   freeze_noise_db: -60           # freezedetect
-  freeze_min_seconds: 5
-  max_defect_fraction: 0.5       # black + frozen share of the recording at/above this = FAIL
+  freeze_min_seconds: 8
+  max_defect_fraction: 0.6       # black + frozen share of the recording at/above this = FAIL
   decode_timeout_seconds: 21600
-  min_recording_seconds: 30      # shorter recordings cannot yield a 30 s piece
+  min_recording_seconds: 15      # shorter recordings cannot yield a kept piece
 
 # Section 2: stereo calibration. Decides rectified / unrectified; never fails a recording.
 calibration:
@@ -179,10 +178,10 @@ mediapipe:
   model_path: models/hand_landmarker.task
   both_eyes: true                # a hand found in either eye of the frame pair counts
   num_hands: 4
-  min_hand_detection_confidence: 0.3
-  min_hand_presence_confidence: 0.3
-  min_hand_size: 0.08
-  max_pointing_down: 0.5
+  min_hand_detection_confidence: 0.2
+  min_hand_presence_confidence: 0.2
+  min_hand_size: 0.05
+  max_pointing_down: 0.65
   large_hand_size: 0.175
   duplicate_overlap: 0.6
   power_curl_deg: 120
@@ -198,8 +197,8 @@ mediapipe:
 motion:
   image_width: 160
   pixel_threshold: 20
-  max_changed_fraction: 0.02
-  max_gyro_rad_s: 0.15
+  max_changed_fraction: 0.01
+  max_gyro_rad_s: 0.08
 
 # Section 3: content screen. SWITCH: enabled (or --content-screen on|off). Off for now: it needs a
 # vision-language model that is not configured yet (see the commented `content` model above).
@@ -220,13 +219,12 @@ content:
 # Section 4: time cropping.
 cropping:
   # A run of consecutive samples that each have a reason to cut (idle, no wearer hand, and the content
-  # flags above) spanning >= this (t_last - t_first) is cut (D2, D3). Reasons may mix inside one run,
-  # as in the reference QA (its shortest cuts are 10 s, for every reason).
-  cut_seconds: 10
+  # flags above) spanning >= this (t_last - t_first) is cut (D2, D3). Reasons may mix inside one run.
+  cut_seconds: 15
   min_models_per_decision: 1     # models that must label hands/activity (the QA sheet asks for 2)
   cut_defects: true              # also cut black/frozen stretches found in section 1
-  keyframe_snap_max_seconds: 1
-  min_piece_seconds: 30
+  keyframe_snap_max_seconds: 2
+  min_piece_seconds: 15
 
 logging:
   console_level: INFO

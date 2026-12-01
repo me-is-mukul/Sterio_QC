@@ -32,12 +32,14 @@ from video_pipeline.ingestion.formats.base import (
     RecordingReader,
     check,
     contiguous_checks,
+    empty_table,
     frame_table,
     load_summary,
     write_segment,
 )
-from video_pipeline.ingestion.formats.mp4_common import HEVC_SAMPLE_ENTRIES, index_mp4, mp4_info, stream_mp4_segment
+from video_pipeline.ingestion.formats.mp4_common import HEVC_SAMPLE_ENTRIES, mp4_info, stream_mp4_segment
 from video_pipeline.ingestion.mcap_reader import IMU_COLUMNS, segment_dir
+from video_pipeline.ingestion.mp4_index import read_mp4_index
 
 logger = logging.getLogger("video_pipeline.ego")
 _EGOC_HEADER = struct.Struct("<4sIQII")
@@ -176,7 +178,24 @@ class EgoCamLiveReader(_EgoCam):
     def _extract_segment(self, stream_dir: Path, seg, obj, frame_map: np.ndarray | None, last_t: int | None,
                          identity) -> dict[str, Any]:
         missing: list[str] = []
-        track = index_mp4(self, obj)
+        track = None
+        with self.open(obj) as stream:
+            try:
+                track = read_mp4_index(stream, obj.size)
+            except IngestionError as exc:
+                missing.append(f"{seg.name} ({exc})")
+        if track is not None and track.samples == 0:
+            missing.append(f"{seg.name} (0 video frames)")
+            track = None
+        if track is None:
+            empty = empty_table()
+            return write_segment(stream_dir, seg.number, seg.name, {"cam0": empty, "cam1": empty.copy()}, *_NO_IMU,
+                                 calibration=self.calibration() if seg.number == self.segments()[0].number else None,
+                                 missing=missing,
+                                 extra_arrays={"video_offsets": np.zeros(0, dtype=np.int64),
+                                               "seq": np.zeros(0, dtype=np.int64)},
+                                 info={"objects": identity, "mp4": {}, "width": None, "height": None,
+                                       "timing": "unreadable MP4"})
         n = track.samples
         fps = float(self.cfg.get("technical.expected_fps"))
         rel_ns = np.round((track.pts - track.pts[0]) * (1e9 / track.timescale)).astype(np.int64)

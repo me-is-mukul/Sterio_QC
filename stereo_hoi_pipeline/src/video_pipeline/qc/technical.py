@@ -590,7 +590,7 @@ def evaluate_technical(*, listing: Mapping[str, Any], segment_summaries: Sequenc
         duration = frame_timing(base, fps)["duration_s"] if len(base) else 0.0
         info["duration_s"] = duration
         checks.append(_check("length", duration >= cfg["min_recording_seconds"],
-                             f"recording lasts {duration} s (need >= {cfg['min_recording_seconds']} s for a 30 s piece)",
+                             f"recording lasts {duration} s (need >= {cfg['min_recording_seconds']} s)",
                              duration_s=duration))
 
         if imu_unavailable:
