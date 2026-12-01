@@ -483,3 +483,17 @@ def test_pipeline_egocam_live_incomplete_mp4_fails_cleanly(tmp_path):
     assert not report["technical"]["decode"]                                      # skipped full decode on broken segment
     sheet = sheet_row(row)
     assert sheet["Status"] == "Rejected" and sheet["Rejection group"] == "Missing data files"
+
+
+def test_pipeline_egocam_live_missing_tail_frame_map_passes(tmp_path):
+    storage = LocalStorage(tmp_path / "bucket")
+    rel = make_egocam_live(tmp_path / "bucket", segments=(300, 300))               # 20 s
+    # Drop segment 1 rows from frame_map.csv (simulates missing tail like SDC721)
+    fm = tmp_path / "bucket" / "raw" / rel / "frame_map.csv"
+    lines = [ln for ln in fm.read_text().splitlines() if ln.startswith("segment,") or ln.startswith("0,")]
+    fm.write_text("\n".join(lines) + "\n")
+    cfg = config(tmp_path, **{"source.bucket": "b", "source.raw_root": "raw/"})
+    row, report, out = _run_pipeline(tmp_path, rel, cfg, storage)
+    assert row["status"] == "PASS", report["fail_reasons"]
+    assert report["technical"]["frame_timing"]["cam0"]["non_monotonic"] == 0
+    assert report["clips"] and (out / "clips" / "clip_000" / "stereo_sbs.mp4").is_file()

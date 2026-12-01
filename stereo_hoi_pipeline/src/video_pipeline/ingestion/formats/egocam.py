@@ -153,11 +153,15 @@ class EgoCamLiveReader(_EgoCam):
         np.savez(cache, **{f"seg_{k}": v for k, v in out.items()})
         return out
 
+    def fingerprint_extra(self) -> Any:
+        return {"egocam": self.cfg.get("formats.egocam")}
+
     def extract(self, stream_dir: Path) -> list[int]:
         frame_map = self._frame_map()
         numbers = []
         segments = self.segments()
         last_t: int | None = None
+        last_seq: int | None = None
         for position, seg in enumerate(segments, start=1):
             numbers.append(seg.number)
             obj = seg.files["video"]
@@ -165,7 +169,8 @@ class EgoCamLiveReader(_EgoCam):
             summary = load_summary(stream_dir, seg.number)
             if summary is None or summary.get("objects") != identity:
                 t0 = time.perf_counter()
-                summary = self._extract_segment(stream_dir, seg, obj, frame_map.get(seg.number), last_t, identity)
+                summary = self._extract_segment(stream_dir, seg, obj, frame_map.get(seg.number), last_t, last_seq,
+                                                identity)
                 if position == 1 or position % 20 == 0 or position == len(segments):
                     logger.info("Segment %d/%d (%s, %.0f MB): %d frames%s | %.1f s", position, len(segments), seg.name,
                                 obj.size / 1e6, summary["cam0"]["frames"],
@@ -173,11 +178,14 @@ class EgoCamLiveReader(_EgoCam):
                                 time.perf_counter() - t0)
             if summary["cam0"]["last_t_ns"] is not None:
                 last_t = summary["cam0"]["last_t_ns"]
+            if summary.get("last_seq") is not None:
+                last_seq = int(summary["last_seq"])
         return numbers
 
     def _extract_segment(self, stream_dir: Path, seg, obj, frame_map: np.ndarray | None, last_t: int | None,
-                         identity) -> dict[str, Any]:
+                         last_seq: int | None, identity) -> dict[str, Any]:
         missing: list[str] = []
+        notes: list[str] = []
         track = None
         with self.open(obj) as stream:
             try:
@@ -195,7 +203,7 @@ class EgoCamLiveReader(_EgoCam):
                                  extra_arrays={"video_offsets": np.zeros(0, dtype=np.int64),
                                                "seq": np.zeros(0, dtype=np.int64)},
                                  info={"objects": identity, "mp4": {}, "width": None, "height": None,
-                                       "timing": "unreadable MP4"})
+                                       "timing": "unreadable MP4", "last_seq": last_seq})
         n = track.samples
         fps = float(self.cfg.get("technical.expected_fps"))
         rel_ns = np.round((track.pts - track.pts[0]) * (1e9 / track.timescale)).astype(np.int64)
@@ -206,11 +214,21 @@ class EgoCamLiveReader(_EgoCam):
             seq = frame_map[:, 1].copy()
         else:
             got = 0 if host_us is None else int(np.sum(host_us >= 0))
-            missing.append(f"frame_map.csv has {got} rows for this segment, the video {n} frames")
-            anchor = int(host_us[host_us >= 0][0]) * 1000 if got else ((last_t + int(1e9 / fps)) if last_t else 0)
+            msg = f"frame_map.csv has {got} rows for this segment, the video {n} frames"
+            if self.cfg.get("formats.egocam.allow_incomplete_frame_map"):
+                notes.append(msg)
+            else:
+                missing.append(msg)
+            step_ns = int(round(1e9 / fps))
+            anchor = int(host_us[host_us >= 0][0]) * 1000 if got else ((last_t + step_ns) if last_t is not None else 0)
+            if last_t is not None and anchor <= last_t:
+                anchor = last_t + step_ns
             t_ns = anchor + rel_ns
-            first_seq = int(frame_map[frame_map[:, 1] >= 0][0, 1]) if got else 0
-            seq = np.round(rel_ns * fps / 1e9).astype(np.int64) + first_seq
+            first_seq = (int(frame_map[frame_map[:, 1] >= 0][0, 1]) if got
+                         else ((last_seq + 1) if last_seq is not None else 0))
+            if last_seq is not None and first_seq <= last_seq:
+                first_seq = last_seq + 1
+            seq = np.arange(n, dtype=np.int64) + first_seq
             timing = "MP4 presentation times (frame_map.csv incomplete)"
         table = frame_table(t_ns, track.keys, track.keys, seg.number, track.sizes)
         extra = {"wrong_format": 0 if track.codec in HEVC_SAMPLE_ENTRIES else n}
@@ -219,7 +237,8 @@ class EgoCamLiveReader(_EgoCam):
                              missing=missing, extra_arrays={"video_offsets": track.offsets, "seq": seq},
                              camera_extra={"cam0": extra, "cam1": extra},
                              info={"objects": identity, "mp4": {"video": mp4_info(track, obj)}, "width": track.width,
-                                   "height": track.height, "timing": timing})
+                                   "height": track.height, "timing": timing, "notes": notes,
+                                   "last_seq": int(seq[-1]) if len(seq) else last_seq})
 
     def _segment_packets(self, stream_dir: Path, segment: int, rows: Mapping[str, Sequence[tuple[int, int]]]
                          ) -> Iterator[tuple[str, int, bytes]]:

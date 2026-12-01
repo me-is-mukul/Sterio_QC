@@ -744,7 +744,8 @@ def _step_cropping(state: State, services: Services) -> dict[str, Any]:
     content_model = _content_model(cfg)
     decisions = decide_samples(sample_rows, labels, provides, min_models=crop["min_models_per_decision"],
                                content_model=content_model,
-                               content_fields=cfg.get("content.cut_as_stretches") if content_model else ())
+                               content_fields=cfg.get("content.cut_as_stretches") if content_model else (),
+                               require_idle_for_no_hands=bool(crop.get("require_idle_for_no_hands", False)))
     cuts = reason_runs(decisions, crop["cut_seconds"])
     ranges = [(c.first_frame, c.last_frame) for c in cuts]
     defects = []

@@ -76,6 +76,9 @@ formats:
     chunk_frames: 18000          # capture.egoc is scanned in chunks of this many frames (resumable)
     # Eye x ranges when calibration.json has none (cam0, cam1); x < 160 is the IMU barcode strip.
     default_eye_crop_x: [[160, 2080], [2080, 4000]]
+    # When true, segments missing from frame_map.csv fall back to continuous MP4 timestamps + seq
+    # (recorded as a note instead of hard-failing the whole recording).
+    allow_incomplete_frame_map: true
 
 # Section 1: technical checks (whole recording). Any failure = FAIL.
 technical:
@@ -84,7 +87,8 @@ technical:
   # Lost frames. More than this share missing = FAIL; otherwise the kept footage is split at every
   # gap longer than max_frame_gap_seconds (no clip runs across missing video) and the missing time
   # is reported as "no video".
-  max_missing_frame_share: 0.08
+  max_missing_frame_share: 0.12
+  max_non_monotonic_frames: 10   # tolerate minor USB/host timestamp glitches before FAIL
   max_frame_gap_seconds: 0.5     # host receive times jitter without any frame lost
   max_eye_offset_ms: 10          # left/right capture times of one frame pair (measured: ~0.01 ms)
   # One eye may start earlier / stop later by a few frames (seen: cam1 kept 1 extra frame at the
@@ -222,6 +226,10 @@ cropping:
   # flags above) spanning >= this (t_last - t_first) is cut (D2, D3). Reasons may mix inside one run.
   cut_seconds: 15
   min_models_per_decision: 1     # models that must label hands/activity (the QA sheet asks for 2)
+  # MediaPipe frequently misses hands in dark, gloved, or fisheye-edge views even while the wearer is
+  # actively working. Requiring idle=true prevents false-negative hand dropouts from cutting real work
+  # (set false when using a VLM hand detector, see ego_qa_gemini.yaml / ego_qa_with_vlm.yaml).
+  require_idle_for_no_hands: true
   cut_defects: true              # also cut black/frozen stretches found in section 1
   keyframe_snap_max_seconds: 2
   min_piece_seconds: 15

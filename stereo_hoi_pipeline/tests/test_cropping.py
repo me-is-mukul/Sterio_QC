@@ -168,3 +168,15 @@ def test_defect_ranges():
     assert defect_frame_ranges([(1.0, 2.0)], 30, 1000) == [(30, 59)]
     assert defect_frame_ranges([(0.0, 100.0)], 30, 300) == [(0, 299)]
     assert defect_frame_ranges([(5.0, 5.01)], 30, 1000) == [(150, 150)]
+
+
+def test_require_idle_for_no_hands():
+    # Active motion + no_hands: kept when require_idle_for_no_hands=True; idle + no_hands: cut.
+    act = ["working"] * 6 + ["idle"] * 6
+    hands = ["none"] * 12
+    labels = _labels(act, act, hands_a=hands, hands_b=hands)
+    strict = decide_samples(_samples(12), labels, PROVIDES, min_models=2, require_idle_for_no_hands=False)
+    lenient = decide_samples(_samples(12), labels, PROVIDES, min_models=2, require_idle_for_no_hands=True)
+    assert all(d.no_hands for d in strict)
+    assert [d.no_hands for d in lenient] == [False] * 6 + [True] * 6
+    assert [d.idle for d in lenient] == [False] * 6 + [True] * 6

@@ -86,9 +86,11 @@ class Piece:
 
 def decide_samples(samples: Sequence[Mapping[str, Any]], labels: Mapping[str, Mapping[int, Mapping[str, Any]]],
                    provides: Mapping[str, Sequence[str]], *, min_models: int, content_model: str | None = None,
-                   content_fields: Sequence[str] = ()) -> list[SampleDecision]:
+                   content_fields: Sequence[str] = (),
+                   require_idle_for_no_hands: bool = False) -> list[SampleDecision]:
     """``samples``: dicts with index, frame, t_s. ``labels[model][sample_index]``: cached records.
-    ``content_fields``: flags of ``content_model`` that make a sample cut (a failed answer flags nothing)."""
+    ``content_fields``: flags of ``content_model`` that make a sample cut (a failed answer flags nothing).
+    ``require_idle_for_no_hands``: when True, a ``no_hands`` vote only cuts if ``idle`` is also True."""
     activity_models = [m for m, roles in provides.items() if "activity" in roles]
     hands_models = [m for m, roles in provides.items() if "hands" in roles]
     if len(activity_models) < min_models or len(hands_models) < min_models:
@@ -104,10 +106,14 @@ def decide_samples(samples: Sequence[Mapping[str, Any]], labels: Mapping[str, Ma
         activity = {m: vote(m, "activity") for m in activity_models}
         hands = {m: vote(m, "hands") for m in hands_models}
         content = {f: vote(content_model, f) is True for f in content_fields} if content_model else {}
+        is_idle = all(v == "idle" for v in activity.values())
+        is_no_hands = all(v == "none" for v in hands.values())
+        if require_idle_for_no_hands and not is_idle:
+            is_no_hands = False
         decisions.append(SampleDecision(
             index=s["index"], frame=s["frame"], t_s=s["t_s"],
-            idle=all(v == "idle" for v in activity.values()),
-            no_hands=all(v == "none" for v in hands.values()),
+            idle=is_idle,
+            no_hands=is_no_hands,
             activity_votes=activity, hands_votes=hands, content=content))
     return decisions
 

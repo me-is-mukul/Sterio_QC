@@ -62,10 +62,12 @@ _SCHEMA: dict[str, tuple[type, ...]] = {
     "formats.hydra.default_width": (int,),
     "formats.egocam.chunk_frames": (int,),
     "formats.egocam.default_eye_crop_x": (list,),
+    "formats.egocam.allow_incomplete_frame_map": (bool,),
     "technical.expected_fps": _N,
     "technical.fps_tolerance": _N,
     "technical.max_frame_gap_seconds": _N,
     "technical.max_missing_frame_share": _N,
+    "technical.max_non_monotonic_frames": (int,),
     "technical.max_eye_offset_ms": _N,
     "technical.max_unpaired_edge_frames": (int,),
     "technical.imu_max_gap_seconds": _N,
@@ -124,6 +126,7 @@ _SCHEMA: dict[str, tuple[type, ...]] = {
     "content.cut_as_stretches": (list,),
     "cropping.cut_seconds": _N,
     "cropping.min_models_per_decision": (int,),
+    "cropping.require_idle_for_no_hands": (bool,),
     "cropping.cut_defects": (bool,),
     "cropping.keyframe_snap_max_seconds": _N,
     "cropping.min_piece_seconds": _N,
@@ -204,6 +207,7 @@ def validate_ego_config(data: Mapping[str, Any]) -> None:
     check(get("technical.max_eye_offset_ms") * get("technical.expected_fps") < 500,
           "'technical.max_eye_offset_ms' must be under half a frame interval (else neighbouring frames would pair)")
     check(0 <= get("technical.max_unpaired_edge_frames") <= 30, "'technical.max_unpaired_edge_frames' must be 0..30")
+    check(get("technical.max_non_monotonic_frames") >= 0, "'technical.max_non_monotonic_frames' must be >= 0")
     check(0 <= get("technical.max_missing_frame_share") < 1, "'technical.max_missing_frame_share' must be in [0, 1)")
     check(0 < get("technical.max_defect_fraction") <= 1, "'technical.max_defect_fraction' must be in (0, 1]")
     check(0 < get("technical.imu_rate_tolerance") < 1, "'technical.imu_rate_tolerance' must be in (0, 1)")

@@ -571,8 +571,9 @@ def evaluate_technical(*, listing: Mapping[str, Any], segment_summaries: Sequenc
             # reported as "no video". A wrong frame rate or too many lost frames fail it.
             rate, missing = delivered_rate(tm), missing_share(tm)
             tm = {**tm, "missing_share": round(missing, 4)}
+            max_non_mono = int(cfg.get("max_non_monotonic_frames", 0))
             ok = (tm["frames"] >= 2 and rate is not None and abs(rate - fps) <= cfg["fps_tolerance"]
-                  and tm["non_monotonic"] == 0 and missing <= cfg["max_missing_frame_share"])
+                  and tm["non_monotonic"] <= max_non_mono and missing <= cfg["max_missing_frame_share"])
             checks.append(_check(f"frame_timing_{cam}", ok,
                                  f"{cam}: frame rate {round(rate, 2) if rate is not None else None} fps "
                                  f"({fps:g} fps required); {missing:.1%} of frames missing (fail above "

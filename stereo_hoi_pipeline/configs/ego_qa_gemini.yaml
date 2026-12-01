@@ -26,3 +26,4 @@ content:
 
 cropping:
   min_models_per_decision: 1     # one model decides (the QA sheet asks for 2: see ego_qa_with_vlm.yaml)
+  require_idle_for_no_hands: false
