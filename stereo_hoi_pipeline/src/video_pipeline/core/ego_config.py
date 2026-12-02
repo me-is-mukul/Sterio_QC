@@ -127,6 +127,8 @@ _SCHEMA: dict[str, tuple[type, ...]] = {
     "cropping.cut_seconds": _N,
     "cropping.min_models_per_decision": (int,),
     "cropping.require_idle_for_no_hands": (bool,),
+    "cropping.no_hands_max_gyro_rad_s": (int, float, type(None)),
+    "cropping.no_hands_max_changed_fraction": (int, float, type(None)),
     "cropping.cut_defects": (bool,),
     "cropping.keyframe_snap_max_seconds": _N,
     "cropping.min_piece_seconds": _N,
@@ -243,6 +245,10 @@ def validate_ego_config(data: Mapping[str, Any]) -> None:
     for key in ("cut_seconds", "min_piece_seconds", "keyframe_snap_max_seconds"):
         check(get(f"cropping.{key}") > 0, f"'cropping.{key}' must be > 0")
     check(get("cropping.min_models_per_decision") >= 1, "'cropping.min_models_per_decision' must be >= 1")
+    nh_gyro = get("cropping.no_hands_max_gyro_rad_s")
+    check(nh_gyro is None or nh_gyro > 0, "'cropping.no_hands_max_gyro_rad_s' must be null or > 0")
+    nh_chg = get("cropping.no_hands_max_changed_fraction")
+    check(nh_chg is None or (0 < nh_chg <= 1), "'cropping.no_hands_max_changed_fraction' must be null or in (0, 1]")
     check(16 <= get("motion.image_width") <= 1280, "'motion.image_width' must be 16..1280")
     check(0 < get("motion.pixel_threshold") < 255, "'motion.pixel_threshold' must be in (0, 255)")
     check(0 <= get("motion.max_changed_fraction") < 1, "'motion.max_changed_fraction' must be in [0, 1)")

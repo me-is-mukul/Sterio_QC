@@ -95,7 +95,7 @@ technical:
   # end; robocap SDC482 session31: cam0 lost its 2nd frame, so its 1st frame matched nothing). Up to
   # this many unpaired or mismatched frames at each end are trimmed; any unpaired frame inside = FAIL.
   max_unpaired_edge_frames: 5
-  imu_max_gap_seconds: 0.15
+  imu_max_gap_seconds: 1.0       # tolerate brief OpenRobot USB/SPI IMU hiccups (lab has 0 IMU-gap rejections)
   imu_coverage_tolerance_seconds: 1.0   # IMU must start <= first frame + this and end >= last frame - this
   imu_same_clock_max_offset_seconds: 5  # first IMU sample vs first frame; larger = different clock
   imu_rate_window_seconds: 10
@@ -184,8 +184,10 @@ mediapipe:
   num_hands: 4
   min_hand_detection_confidence: 0.2
   min_hand_presence_confidence: 0.2
-  min_hand_size: 0.05
-  max_pointing_down: 0.65
+  # Strict wearer-only hand filter: reject small far-away hands and hands pointing down toward
+  # the camera (other people's hands in view); only wearer hands count.
+  min_hand_size: 0.08
+  max_pointing_down: 0.5
   large_hand_size: 0.175
   duplicate_overlap: 0.6
   power_curl_deg: 120
@@ -201,8 +203,8 @@ mediapipe:
 motion:
   image_width: 160
   pixel_threshold: 20
-  max_changed_fraction: 0.015
-  max_gyro_rad_s: 0.10
+  max_changed_fraction: 0.20
+  max_gyro_rad_s: 0.25
 
 # Section 3: content screen. SWITCH: enabled (or --content-screen on|off). Off for now: it needs a
 # vision-language model that is not configured yet (see the commented `content` model above).
@@ -224,12 +226,15 @@ content:
 cropping:
   # A run of consecutive samples that each have a reason to cut (idle, no wearer hand, and the content
   # flags above) spanning >= this (t_last - t_first) is cut (D2, D3). Reasons may mix inside one run.
-  cut_seconds: 5
+  cut_seconds: 10
   min_models_per_decision: 1     # models that must label hands/activity (the QA sheet asks for 2)
   # MediaPipe frequently misses hands in dark, gloved, or fisheye-edge views even while the wearer is
-  # actively working. Requiring idle=true prevents false-negative hand dropouts from cutting real work
-  # (set false when using a VLM hand detector, see ego_qa_gemini.yaml / ego_qa_with_vlm.yaml).
+  # actively working. Require low/moderate motion before cutting no_hands (gyro <= 0.35 rad/s on IMU
+  # rigs, or changed <= 0.50 on Eye 2 without IMU) to protect active workers while catching idle/phone
+  # stretches (set require_idle_for_no_hands: false when using a VLM, see ego_qa_gemini.yaml).
   require_idle_for_no_hands: true
+  no_hands_max_gyro_rad_s: 0.35
+  no_hands_max_changed_fraction: 0.50
   cut_defects: true              # also cut black/frozen stretches found in section 1
   keyframe_snap_max_seconds: 1
   min_piece_seconds: 30

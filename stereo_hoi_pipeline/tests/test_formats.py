@@ -487,14 +487,26 @@ def test_pipeline_egocam_live_incomplete_mp4_fails_cleanly(tmp_path):
 
 def test_pipeline_egocam_live_missing_tail_frame_map_passes(tmp_path):
     storage = LocalStorage(tmp_path / "bucket")
-    rel = make_egocam_live(tmp_path / "bucket", segments=(300, 300))               # 20 s
-    # Drop segment 1 rows from frame_map.csv (simulates missing tail like SDC721)
+    rel = make_egocam_live(tmp_path / "bucket", segments=(900, 30))                # 31 s, 3.2% tail unmapped (<= 6%)
+    # Drop segment 1 rows from frame_map.csv (simulates small missing tail like SDC721)
+    fm = tmp_path / "bucket" / "raw" / rel / "frame_map.csv"
+    lines = [ln for ln in fm.read_text().splitlines() if ln.startswith("segment,") or ln.startswith("0,")]
+    fm.write_text("\n".join(lines) + "\n")
+    cfg = config(tmp_path, **{"source.bucket": "b", "source.raw_root": "raw/"})
+    row, report, out = _run_pipeline(tmp_path, rel, cfg, storage)
+    assert row["status"] == "PASS", report["fail_reasons"]
+    assert report["technical"]["frame_timing"]["cam0"]["non_monotonic"] == 0
+    assert report["clips"] and (out / "clips" / "clip_000" / "stereo_sbs.mp4").is_file()
+
+
+def test_pipeline_egocam_live_excessive_missing_frame_map_fails(tmp_path):
+    storage = LocalStorage(tmp_path / "bucket")
+    rel = make_egocam_live(tmp_path / "bucket", segments=(300, 300))               # 50% unmapped (> 6% cap -> FAIL)
     fm = tmp_path / "bucket" / "raw" / rel / "frame_map.csv"
     lines = [ln for ln in fm.read_text().splitlines() if ln.startswith("segment,") or ln.startswith("0,")]
     fm.write_text("\n".join(lines) + "\n")
     cfg = config(tmp_path, **{"source.bucket": "b", "source.raw_root": "raw/",
                               "technical.min_recording_seconds": 10, "cropping.min_piece_seconds": 10})
-    row, report, out = _run_pipeline(tmp_path, rel, cfg, storage)
-    assert row["status"] == "PASS", report["fail_reasons"]
-    assert report["technical"]["frame_timing"]["cam0"]["non_monotonic"] == 0
-    assert report["clips"] and (out / "clips" / "clip_000" / "stereo_sbs.mp4").is_file()
+    row, report, _out = _run_pipeline(tmp_path, rel, cfg, storage)
+    assert row["status"] == "FAIL"
+    assert any(r["check"] == "core_topics_present" and "unmapped" in r["message"] for r in report["fail_reasons"])

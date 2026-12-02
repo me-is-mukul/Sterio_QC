@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 
 from video_pipeline.core.errors import IngestionError
+from video_pipeline.core.io import write_json_atomic
 from video_pipeline.ingestion.formats.base import (
     IMU_IN_VIDEO,
     RecordingReader,
@@ -154,12 +155,14 @@ class EgoCamLiveReader(_EgoCam):
         return out
 
     def fingerprint_extra(self) -> Any:
-        return {"egocam": self.cfg.get("formats.egocam")}
+        return {"egocam": self.cfg.get("formats.egocam"),
+                "max_missing_frame_share": self.cfg.get("technical.max_missing_frame_share")}
 
     def extract(self, stream_dir: Path) -> list[int]:
         frame_map = self._frame_map()
         numbers = []
         segments = self.segments()
+        summaries: list[tuple[int, dict[str, Any]]] = []
         last_t: int | None = None
         last_seq: int | None = None
         for position, seg in enumerate(segments, start=1):
@@ -176,10 +179,33 @@ class EgoCamLiveReader(_EgoCam):
                                 obj.size / 1e6, summary["cam0"]["frames"],
                                 f" | {summary['missing_topics']}" if summary["missing_topics"] else "",
                                 time.perf_counter() - t0)
+            summaries.append((seg.number, summary))
             if summary["cam0"]["last_t_ns"] is not None:
                 last_t = summary["cam0"]["last_t_ns"]
             if summary.get("last_seq") is not None:
                 last_seq = int(summary["last_seq"])
+        if self.cfg.get("formats.egocam.allow_incomplete_frame_map") and summaries:
+            max_share = float(self.cfg.get("technical.max_missing_frame_share"))
+            total_frames = sum(int(s["cam0"]["frames"]) for _, s in summaries)
+            total_unmapped = sum(int(s.get("unmapped_frames", 0)) for _, s in summaries)
+            seg_nums = {num for num, _ in summaries}
+            extra_segs = sorted(set(frame_map) - seg_nums) if self.max_segments is None else []
+            mismatch: str | None = None
+            if total_frames > 0 and (total_unmapped / total_frames) > max_share:
+                mismatch = (f"frame_map.csv incomplete: {total_unmapped}/{total_frames} frames "
+                            f"({100 * total_unmapped / total_frames:.1f}%) unmapped "
+                            f"(fail above {100 * max_share:.0f}%)")
+            elif extra_segs and len(extra_segs) > int(len(summaries) * max_share):
+                mismatch = (f"frame_map.csv lists {len(frame_map)} segments "
+                            f"but video has {len(summaries)} chunks")
+            if mismatch:
+                target_num, target_sum = next(
+                    ((num, s) for num, s in reversed(summaries) if s.get("unmapped_frames", 0) > 0),
+                    summaries[-1],
+                )
+                if mismatch not in target_sum["missing_topics"]:
+                    target_sum["missing_topics"].append(mismatch)
+                    write_json_atomic(segment_dir(stream_dir, target_num) / "segment.json", target_sum)
         return numbers
 
     def _extract_segment(self, stream_dir: Path, seg, obj, frame_map: np.ndarray | None, last_t: int | None,
@@ -208,12 +234,14 @@ class EgoCamLiveReader(_EgoCam):
         fps = float(self.cfg.get("technical.expected_fps"))
         rel_ns = np.round((track.pts - track.pts[0]) * (1e9 / track.timescale)).astype(np.int64)
         timing = "frame_map.csv host receive time"
+        unmapped_frames = 0
         host_us = frame_map[:, 0] if frame_map is not None else None
         if host_us is not None and len(host_us) == n and np.all(frame_map >= 0):
             t_ns = host_us * 1000
             seq = frame_map[:, 1].copy()
         else:
             got = 0 if host_us is None else int(np.sum(host_us >= 0))
+            unmapped_frames = abs(n - got)
             msg = f"frame_map.csv has {got} rows for this segment, the video {n} frames"
             if self.cfg.get("formats.egocam.allow_incomplete_frame_map"):
                 notes.append(msg)
@@ -238,6 +266,7 @@ class EgoCamLiveReader(_EgoCam):
                              camera_extra={"cam0": extra, "cam1": extra},
                              info={"objects": identity, "mp4": {"video": mp4_info(track, obj)}, "width": track.width,
                                    "height": track.height, "timing": timing, "notes": notes,
+                                   "unmapped_frames": unmapped_frames,
                                    "last_seq": int(seq[-1]) if len(seq) else last_seq})
 
     def _segment_packets(self, stream_dir: Path, segment: int, rows: Mapping[str, Sequence[tuple[int, int]]]
