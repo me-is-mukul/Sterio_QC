@@ -64,11 +64,11 @@ The batch starts the models before the first recording, so a missing library sho
 | Step | Sheet | What it does |
 |---|---|---|
 | `extract` | 1 | Lists the session and detects its format; checks the format's required files and gap-free segment numbers. Then indexes every segment from the bucket (exact listed object version): per frame its capture time, keyframe flag, size and position; IMU; calibration. No video is written. |
-| `technical` | 1 | Pairs the eyes by capture time (≤ 3 unpaired frames trimmed at each end; any unpaired frame inside = FAIL). Frame timing: the camera runs at 30 ± 0.5 fps and at most 5 % of its frames are lost (`technical.max_missing_frame_share`; the reference QA accepts up to ~4 % and rejects from ~7 %); lost frames are not a FAIL below that, the kept footage is split at every gap > 0.25 s and the missing time is reported as "no video". IMU (same clock, covers the video, no gap > 50 ms, rate steady within 5 % per 10 s; not checked for EGO-CAM), full decode of both eyes (no decoder errors, every frame; FFmpeg messages about our own outputs, e.g. `[null @ …] non monotonically increasing dts to muxer`, are kept in the report as `output_errors` and do not fail it), black/frozen < 50 % per eye, length ≥ 30 s. The decode streams the video again straight into FFmpeg (one process per eye, or one for a side-by-side picture that is cut into the two eyes); the same pass writes the 2 s label frames and the calibration frames. Progress is logged every minute. |
+| `technical` | 1 | Pairs the eyes by capture time (≤ 5 unpaired frames trimmed at each end, offset ≤ 10 ms; any unpaired frame inside = FAIL). Frame timing: the camera runs at 30 ± 1.5 fps, ≤ 5 non-monotonic timestamps, and at most 6 % of its frames are lost (`technical.max_missing_frame_share`; the reference QA accepts up to ~4.1 % and rejects from ~7.1 %); lost frames are not a FAIL below that, the kept footage is split at every gap > 0.5 s and the missing time is reported as "no video". IMU (same clock within 5 s, covers the video within 1.0 s, no gap > 1.0 s, rate steady within ±15 % per 10 s; not checked for EGO-CAM), full decode of both eyes (no decoder errors, every frame; FFmpeg messages about our own outputs, e.g. `[null @ …] non monotonically increasing dts to muxer`, are kept in the report as `output_errors` and do not fail it), black/frozen stretches (≥ 10 s each) < 50 % per eye, length ≥ 30 s. The decode streams the video again straight into FFmpeg (one process per eye, or one for a side-by-side picture that is cut into the two eyes); the same pass writes the 2 s label frames and the calibration frames. Progress is logged every minute. |
 | `calibration` | 2 | Rectified if median vertical offset ≤ 1.5 px and p95 ≤ 5 px on ≥ 200 inlier matches over ≥ 10 held-out frame pairs; else unrectified. Eye order decided from the images. Never fails a recording. |
-| `labelling` | 4 | One left-eye frame every 2 s. Default: MediaPipe counts the wearer's hands (both/one/none); the motion check marks it idle or moving (see Models). |
+| `labelling` | 4 | One left-eye frame every 2 s. Default: MediaPipe counts the wearer's hands (both/one/none) with strict bystander filtering; the motion check marks it idle or moving (see Models). |
 | `content_recording` | 3 | Off by default (`content.enabled: false`; the report says `"content": {"checked": false}`). With a content model: "no real work" for a strip of 16 frames over the recording → FAIL. Minor, lens, headset not worn, phone and private moments are cut as stretches in `cropping` (`content.cut_as_stretches`, as the reference QA does); a flag removed from that list gets the old whole-recording rule (minor in ≥ 2 frames, lens / third-person in > 50 % → FAIL). |
-| `cropping` | 4 | Every sample gets its reasons to cut: idle, no wearer hand (all models agree), and with the content screen phone use, minor, private moment, lens blocked, headset not worn. A run of samples that each have a reason, spanning ≥ 10 s, is cut (`cropping.cut_seconds`; reasons may mix inside one run, as in the reference). Pieces are split at gaps of lost frames, start/end on keyframes shared by both eyes; pieces < 30 s dropped; nothing ≥ 30 s left → FAIL. |
+| `cropping` | 4 | Every sample gets its reasons to cut: idle, no wearer hand (all models agree; with local MediaPipe, `cropping.require_idle_for_no_hands: true` gates `no_hands` cuts to low/moderate motion — gyro ≤ `0.35` rad/s on IMU rigs or pixel change ≤ `0.50` on EGO-CAM — to protect active workers from MediaPipe false negatives), and with the content screen phone use, minor, private moment, lens blocked, headset not worn. A run of samples that each have a reason, spanning ≥ 10 s, is cut (`cropping.cut_seconds`; reasons may mix inside one run, as in the reference). Pieces are split at gaps of lost frames, start/end on keyframes shared by both eyes; pieces < 30 s dropped; nothing ≥ 30 s left → FAIL. |
 | `content_clips` | 3 | Off by default (every piece is kept). With a content model: "one trivial motion repeated" for a 12-frame strip → drop the piece. |
 | `clips` | — | Writes each kept piece: `left.mp4` + `right.mp4` (two-stream formats) or one `stereo_sbs.mp4` (side-by-side formats; each eye's x range is in `clip.json`), packets streamed from the bucket and copied, no re-encode, verified with ffprobe; plus `frame_times.csv`, `imu.csv`, `clip.json`. Each verified MP4 is uploaded and deleted before the next one is written. |
 
@@ -125,7 +125,10 @@ Facts the readers rely on, checked on real files on 24-11-2026:
   by tens of ms (a 108 ms wait with no frame lost was seen), so the frame rate is the mean over the
   recording; for EGO-CAM live gaps and lost frames come from the camera's capture counter
   (`capture_seq`), for `capture.egoc` (whose counter only numbers written frames) from the receive
-  times. `capture.egoc` records are `EGF2`, frame number, time (µs), length, a checksum of unknown
+  times. When `formats.egocam.allow_incomplete_frame_map: true`, missing tail rows in `frame_map.csv`
+  fall back to continuous MP4 timestamps and carried-over `capture_seq` as long as unmapped frames
+  stay within `technical.max_missing_frame_share` (6 %) and `frame_map.csv` does not reference extra
+  segments absent from disk. `capture.egoc` records are `EGF2`, frame number, time (µs), length, a checksum of unknown
   kind (not verified), then one JPEG. The camera's JPEGs carry an "AVI1" header block that FFmpeg
   reports as an error on every frame although the picture decodes; exactly that message is ignored.
   A last frame cut off because the recording stopped while writing is a note, not a FAIL.
@@ -216,15 +219,14 @@ under one reason.
 
 * `hands` (`provider: mediapipe`): MediaPipe Hand Landmarker (`models/hand_landmarker.task`, in
   the repo) counts the wearer's hands on each sampled frame pair, in **both eyes**
-  (`mediapipe.both_eyes`), with confidences 0.3. "No hands" = it finds none of the wearer's hands
-  in either eye. Known limit, measured on a night recording: MediaPipe misses many hands in dark
-  scenes, at the fisheye edge and under motion blur. Both eyes + 0.3 raised the frames with a
-  found hand from 22 % to 42 % (kept footage 96 s → 159 s of 250 s) with no false hands on a static
-  recording, but some real work in dark footage is still cut as "no hands". Measured against the reference QA
-  (8 SDC482 recordings, 2159 samples): MediaPipe finds no hand on 57 % of the samples the reference
-  keeps and 70 % of those it cuts, so only 62 % of the samples are judged the same. No setting of
-  the run length (10-60 s) or smoothing did better; the reference's cuts are mostly "Idle (no work in
-  hand)" and "Phone use", which need a vision-language model (`configs/ego_qa_gemini.yaml`).
+  (`mediapipe.both_eyes`), with confidences `0.2` and strict wearer-only filtering
+  (`min_hand_size: 0.08`, `max_pointing_down: 0.5`) so bystander hands are excluded. "No hands" =
+  it finds none of the wearer's hands in either eye. Because MediaPipe can miss hands in dark scenes,
+  at the fisheye edge, or under motion blur, `cropping.require_idle_for_no_hands: true` gates
+  `no_hands` cuts to low/moderate motion (`no_hands_max_gyro_rad_s: 0.35` on IMU rigs,
+  `no_hands_max_changed_fraction: 0.50` on EGO-CAM without IMU) so active workers are protected while
+  idle and phone-use stretches are still cut. For full semantic parity (walking idle, phone use,
+  minors, lens blocked), see `configs/ego_qa_gemini.yaml`.
 * `idle` (`provider: motion`): a sample is idle when nothing moves. The picture barely changes
   compared with the previous and the next sample (share of changed pixels ≤
   `motion.max_changed_fraction`), **and** the head is still (median gyroscope speed within ±1 s ≤

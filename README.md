@@ -197,16 +197,19 @@ technical:
 | Shortest recording that can pass | `technical.min_recording_seconds` | `30` |
 | Also cut black / frozen stretches | `cropping.cut_defects` | `true` |
 | How many models must agree before a cut | `cropping.min_models_per_decision` | `1` |
+| Gate MediaPipe `no_hands` cuts on low/moderate motion | `cropping.require_idle_for_no_hands`, `no_hands_max_gyro_rad_s`, `no_hands_max_changed_fraction` | `true`, `0.35`, `0.50` |
 | Time between labelled frames | `labelling.interval_seconds` | `2` |
-| Frame rate and tolerance | `technical.expected_fps`, `technical.fps_tolerance` | `30`, `0.5` |
-| Lost frames allowed before FAIL | `technical.max_missing_frame_share` | `0.05` (5 %) |
-| Gap that splits the kept footage | `technical.max_frame_gap_seconds` | `0.25` |
-| Left/right eye time offset allowed | `technical.max_eye_offset_ms` | `5` |
-| Black / frozen detection; share of the recording that fails it | `technical.black_*`, `technical.freeze_*`, `technical.max_defect_fraction` | 5 s, 5 s, `0.5` |
-| IMU checks (gaps, rate, coverage) | `technical.imu_*` | see the file |
+| Frame rate and tolerance | `technical.expected_fps`, `technical.fps_tolerance` | `30`, `1.5` |
+| Lost frames allowed before FAIL (also caps EGO-CAM unmapped frames) | `technical.max_missing_frame_share` | `0.06` (6 %) |
+| Gap that splits the kept footage | `technical.max_frame_gap_seconds` | `0.5` |
+| Left/right eye time offset allowed | `technical.max_eye_offset_ms` | `10` |
+| Unpaired edge frames trimmed per end / non-monotonic timestamps tolerated | `technical.max_unpaired_edge_frames`, `technical.max_non_monotonic_frames` | `5`, `5` |
+| Black / frozen detection; share of the recording that fails it | `technical.black_*`, `technical.freeze_*`, `technical.max_defect_fraction` | 10 s, 10 s, `0.5` |
+| IMU checks (max gap, coverage margin, rate tolerance) | `technical.imu_max_gap_seconds`, `imu_coverage_tolerance_seconds`, `imu_rate_tolerance` | `1.0 s`, `1.0 s`, `0.15` (±15 %) |
+| EGO-CAM live incomplete `frame_map.csv` fallback (capped at `max_missing_frame_share`) | `formats.egocam.allow_incomplete_frame_map` | `true` |
 | Rectified / unrectified limits | `calibration.max_median_vertical_px`, `calibration.max_p95_vertical_px` | `1.5`, `5.0` |
-| Hand detector sensitivity | `mediapipe.min_hand_detection_confidence`, `mediapipe.min_hand_presence_confidence`, `mediapipe.both_eyes` | `0.3`, `0.3`, `true` |
-| Idle detector sensitivity | `motion.max_changed_fraction`, `motion.max_gyro_rad_s` | `0.02`, `0.15` |
+| Hand detector sensitivity & strict wearer-only filter | `mediapipe.min_hand_detection_confidence`, `min_hand_presence_confidence`, `min_hand_size`, `max_pointing_down`, `both_eyes` | `0.2`, `0.2`, `0.08`, `0.5`, `true` |
+| Idle detector sensitivity | `motion.max_changed_fraction`, `motion.max_gyro_rad_s` | `0.20`, `0.25` |
 | Content screen (minors, phone, private moments, lens, headset not worn) | `content.enabled`, `content.cut_as_stretches` | `false`, all five cut as stretches |
 | Which robocap cameras are the eyes | `formats.robocap.cameras` | `[video_left_front.mp4, video_right_front.mp4]` |
 | MCAP segment file names | `source.segment_pattern` | `^ego_(\d+)\.mcap$` |

@@ -11,8 +11,8 @@ detection:
     min_hand_detection_confidence: 0.3
     min_hand_presence_confidence: 0.3
     # Camera wearer's hands vs other people's (hand size = landmark box diagonal / view height)
-    min_hand_size: 0.06                       # smaller = far away = someone else's
-    max_pointing_down: 0.6                    # pointing down the frame (towards the camera) ...
+    min_hand_size: 0.08                       # smaller = far away = someone else's
+    max_pointing_down: 0.5                    # pointing down the frame (towards the camera) ...
     large_hand_size: 0.175                    # ... and smaller than this = someone else's
     duplicate_overlap: 0.6                    # same hand detected twice
     # Grasp (= hand-object interaction) from the 3D hand shape
