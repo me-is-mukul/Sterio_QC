@@ -115,9 +115,13 @@ Facts the readers rely on, checked on real files on 24-11-2026:
   recordings as 58-71 per deg/s). If the device team gives other ranges, change
   `formats.robocap.gyro_lsb_per_dps` / `accel_lsb_per_g`. There is no calibration file: the
   calibration check reports `unrectified` and decides the eye order from the raw pixels.
-* **Hydra**: `frames.idx` gives every frame's byte range in `video.h265`; a keyframe with
+* **Hydra**: supports both flat sessions (`video.h265` + `frames.idx` in the session folder) and
+  chunked sessions (`chunks/000/`, `chunks/001/`, …, each holding its own ~30 s `video.h265`,
+  chunk-local `frames.idx`, `h265_frame_meta.csv`, and `h265_imu.csv`, stitched under the parent
+  session; trailing unfinalized 0-byte stop-boundary stub chunks are ignored automatically).
+  `frames.idx` gives every frame's byte range in `video.h265`; a keyframe with
   parameter sets every 30 frames; the eyes are ~30 µs apart. `stereo_calibration.bin` is in an
-  unknown binary format and is not used (calibration as for robocap). The 100 GB files are indexed
+  unknown binary format and is not used (calibration as for robocap). Flat 100 GB files are indexed
   in chunks of `formats.hydra.chunk_frames` frames, so an interrupted index resumes.
 * **EGO-CAM** (both): `calibration.json` holds OpenCV fisheye (Kannala-Brandt) K/D per camera and the
   stereo R/T; it is used for the calibration check. It names cam0 the *right* camera; the image

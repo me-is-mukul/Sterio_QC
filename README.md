@@ -70,7 +70,7 @@ Nothing has to be configured.
 |---|---|---|---|---|
 | **robocap** (RoboCap) | `robocap_segment<N>_<file>` | segments numbered from **1** with no gaps; in each segment `video_left_front.mp4`, `video_right_front.mp4` and `imu_left.db` | the two front cameras (HEVC MP4) as left/right eye; IMU from `imu_left.db` | **one segment** (`<folder>/#seg<N>`) |
 | **mcap** (MCAP) | `ego_<NNNN>.mcap` | `session.json` and `ego_0000.mcap`, …, numbered from **0** with no gaps | topics `/ego/camera/0`, `/ego/camera/1` (H.265) and `/ego/imu/0/raw` | the whole folder |
-| **hydra** (OpenRobot) | `video.h265`, `frames.idx`, `h265_frame_meta.csv` or `stereo_calibration.bin` | `video.h265`, `frames.idx`, `h265_frame_meta.csv` | one side-by-side HEVC picture (left half / right half); IMU from `h265_imu.csv`; width from `meta.json` | the whole folder |
+| **hydra** (OpenRobot) | `video.h265`, `frames.idx`, `h265_frame_meta.csv`, `stereo_calibration.bin`, or `chunks/000/` | `video.h265`, `frames.idx`, `h265_frame_meta.csv` (flat, or contiguous `chunks/000..NNN/` subfolders) | one side-by-side HEVC picture (left half / right half); IMU from `h265_imu.csv`; width from `meta.json` (or `default_width`) | the whole folder |
 | **egocam_live** (Eye 2 (live)) | `video_live_<NNNN>.mp4` or `frame_map.csv` | `frame_map.csv` and `video_live_0000.mp4`, …, numbered from **0** with no gaps | side-by-side HEVC MP4s, eye crop from `calibration.json`; frame times and lost frames from `frame_map.csv` | the whole folder |
 | **egocam_egoc** (Eye 2) | `capture.egoc` (or only `calibration.json`) | `capture.egoc` | side-by-side MJPEG container, eye crop from `calibration.json` | the whole folder |
 
