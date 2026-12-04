@@ -257,6 +257,122 @@ def test_hydra_chunks_resume(tmp_path):
     assert not any(name.endswith(".csv") for name in storage.opened)       # parsed CSVs are cached
 
 
+def make_hydra_chunked(root: Path, frames_per_chunk=(90, 90), trailing_unfinalized=True) -> str:
+    rel = "Op/17-11-2026/SDC394/S_20261117_222420"
+    folder = root / "raw" / rel
+    folder.mkdir(parents=True)
+    total = sum(frames_per_chunk)
+    raw = folder.parent / "tmp_chunked.h265"
+    run(["-f", "lavfi", "-i", SBS_LEFT_BLACK, "-frames:v", str(total), "-c:v", "libx265", "-x265-params",
+         X265 + ":repeat-headers=1", "-f", "hevc", str(raw)])
+    units = _access_units(raw.read_bytes())
+    raw.unlink()
+    assert len(units) == total
+    pts0 = 16_998_177_356
+    first = 0
+    for cnum, count in enumerate(frames_per_chunk):
+        cdir = folder / "chunks" / f"{cnum:03d}"
+        cdir.mkdir(parents=True)
+        chunk_units = units[first:first + count]
+        (cdir / "video.h265").write_bytes(b"".join(chunk_units))
+        with (cdir / "frames.idx").open("w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["frame", "host_ns", "pts_raw", "offset", "len"])
+            off = 0
+            for j, u in enumerate(chunk_units):
+                fi = first + j
+                w.writerow([fi, 16_990_905_460_352 + fi * 33_333_333, 4_113_285_691 + fi * 33_333, off, len(u)])
+                off += len(u)
+        with (cdir / "h265_frame_meta.csv").open("w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["video_frame", "host_ns", "generation", "sample_index", "sensor_idx", "side", "frame_pts_us"])
+            for j in range(count):
+                fi = first + j
+                w.writerow([fi, 0, 1, 0, 0, "left", pts0 + fi * 33_333])
+                w.writerow([fi, 0, 1, 1, 1, "right", pts0 + fi * 33_333 + 30])
+        with (cdir / "h265_imu.csv").open("w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["video_frame", "host_ns", "generation", "window_begin_pts_us", "window_end_pts_us", "sensor",
+                        "sample_index", "x_raw", "y_raw", "z_raw", "temperature_raw", "pts_us", "x_scaled", "y_scaled",
+                        "z_scaled", "units"])
+            t_start = pts0 + first * 33_333 - (20_000 if cnum == 0 else 0)
+            t_end = pts0 + (first + count) * 33_333 + (20_000 if cnum == len(frames_per_chunk) - 1 else 2000)
+            for k, t in enumerate(range(t_start, t_end, 2000)):           # deliberate overlap on chunk boundary
+                w.writerow([first, 0, 1, 0, 0, "gyro", k, 0, 0, 0, 0, t, 5.0, 0.0, 0.0, "deg/s"])
+                w.writerow([first, 0, 1, 0, 0, "accel", k, 0, 0, 0, 0, t + 100, 0.0, 0.0, -1.0, "g"])
+        (cdir / "chunk.json").write_text(json.dumps({"index": cnum, "first_frame": first, "last_frame": first + count - 1}))
+        first += count
+    if trailing_unfinalized:
+        # Recorder stop-boundary unfinalized chunks (empty frames.idx, no chunk.json)
+        for extra, vbytes in ((len(frames_per_chunk), b"\x00" * 1024), (len(frames_per_chunk) + 1, b"")):
+            cdir = folder / "chunks" / f"{extra:03d}"
+            cdir.mkdir(parents=True)
+            (cdir / "video.h265").write_bytes(vbytes)
+            (cdir / "frames.idx").write_bytes(b"")
+            (cdir / "h265_frame_meta.csv").write_bytes(b"")
+            (cdir / "h265_imu.csv").write_bytes(b"")
+    (folder / "meta.json").write_text(json.dumps({"video": {"width": 2 * W, "height": H, "fps": 30}}))
+    (folder / "session.json").write_text(json.dumps({"session": "S_20261117_222420"}))
+    (folder / "stereo_calibration.bin").write_bytes(b"ZXCZ" + bytes(60))
+    return rel
+
+
+def test_hydra_chunked_discover_index_decode_clip(tmp_path):
+    from video_pipeline.ego_cli import discover_sessions
+
+    storage = LocalStorage(tmp_path / "bucket")
+    rel = make_hydra_chunked(tmp_path / "bucket", frames_per_chunk=(90, 90), trailing_unfinalized=True)
+    # Discovery absorbs chunks/NNN/ into ONE parent hydra session and drops trailing unfinalized stubs
+    found, skipped = discover_sessions(storage, "b", "raw/", r"^ego_(\d+)\.mcap$")
+    assert skipped == 0 and len(found) == 1
+    assert found[0]["format"] == "hydra" and found[0]["segments"] == 2
+    assert found[0]["url"] == f"gs://b/raw/{rel}/"
+
+    reader, stream_dir, tables, numbers = index(storage, rel, config(tmp_path), tmp_path)
+    assert reader.format == "hydra" and reader.layout == "sbs" and numbers == [0, 1]
+    assert len(tables["cam0"]) == len(tables["cam1"]) == 180
+    assert tables["cam0"]["t_ns"][0] == 16_998_177_356_000
+    assert (tables["cam1"]["t_ns"] - tables["cam0"]["t_ns"])[0] == 30_000
+    imu_t = np.load(stream_dir / "imu_t.npy")
+    imu = np.load(stream_dir / "imu.npy")
+    assert len(imu_t) > 0 and np.all(np.diff(imu_t) > 0)                  # boundary IMU overlap dropped
+    assert np.allclose(imu[:, 0], 5 * np.pi / 180) and np.allclose(imu[:, 5], -9.80665)
+
+    # Resume does not re-read indexed chunks
+    storage.opened.clear()
+    assert reader.extract(stream_dir) == [0, 1]
+    assert not storage.opened
+
+    # Decode and stream-copy a clip spanning across chunk 0 -> chunk 1 boundary
+    out = decode(reader, stream_dir, tables, tmp_path, black_min=1.0)
+    for cam in ("cam0", "cam1"):
+        assert out[cam]["returncode"] == 0 and out[cam]["decode_error_count"] == 0 and out[cam]["decoded_frames"] == 180
+    finalized = []
+    info = write_clip(clip_dir=tmp_path / "clip_chunked", clip_id="clip_000", ffmpeg=FFMPEG, ffprobe=FFPROBE,
+                      stream=reader.stream_packets_from(stream_dir), tables=tables, left_cam="cam0", right_cam="cam1",
+                      start=30, stop=150, fps=30, imu_t=imu_t, imu=imu, first_frame_ns=int(tables["cam0"]["t_ns"][0]),
+                      metadata={}, timeout_seconds=120,
+                      finalize=lambda p: finalized.append((p.name, frame_md5(["-i", str(p)]))),
+                      layout="sbs", codec="hevc", crops=reader.eye_crops(stream_dir))
+    assert [f[0] for f in finalized] == ["stereo_sbs.mp4"] and info["frames"] == 120
+    folder = tmp_path / "bucket" / "raw" / rel
+    source = frame_md5(["-f", "hevc", "-i", str(folder / "chunks" / "000" / "video.h265")]) + \
+        frame_md5(["-f", "hevc", "-i", str(folder / "chunks" / "001" / "video.h265")])
+    assert finalized[0][1] == source[30:150]                              # bit-identical across chunk boundary
+
+
+def test_hydra_chunked_missing_middle_chunk_fails(tmp_path):
+    storage = LocalStorage(tmp_path / "bucket")
+    rel = make_hydra_chunked(tmp_path / "bucket", frames_per_chunk=(60, 60, 60), trailing_unfinalized=False)
+    shutil.rmtree(tmp_path / "bucket" / "raw" / rel / "chunks" / "001")
+    session = SessionRef(bucket="b", raw_root="raw/", relative=rel)
+    listing = classify(session, storage.list_objects("b", session.prefix))
+    reader = make_reader(listing, storage, config(tmp_path), work_dir=tmp_path / "w", keep_dir=tmp_path / "k")
+    checks = {c["check"]: c for c in reader.required_files()}
+    assert checks["first_segment_present"]["passed"]
+    assert not checks["segments_contiguous"]["passed"] and checks["segments_contiguous"]["missing_numbers"] == [1]
+
+
 # ------------------------------------------------------------------------------------------------
 # EGO-CAM live: side-by-side HEVC MP4 segments + frame_map.csv + calibration.json
 # ------------------------------------------------------------------------------------------------
@@ -466,3 +582,47 @@ def test_pipeline_egocam_live_pass_without_imu(tmp_path):
     assert (out / "recording" / "metadata.json").is_file() and (out / "calibration.json").is_file()
     labels = (out / "labels.csv").read_text()
     assert "moving" in labels                                                     # idle check ran on pictures only
+
+
+def test_pipeline_egocam_live_incomplete_mp4_fails_cleanly(tmp_path):
+    from video_pipeline.reporting.reference_sheet import sheet_row
+
+    storage = LocalStorage(tmp_path / "bucket")
+    rel = make_egocam_live(tmp_path / "bucket", segments=(90, 90))
+    # Simulate an interrupted MP4 write (truncated file without a moov box)
+    (tmp_path / "bucket" / "raw" / rel / "video_live_0001.mp4").write_bytes(b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64)
+    cfg = config(tmp_path, **{"source.bucket": "b", "source.raw_root": "raw/"})
+    row, report, _out = _run_pipeline(tmp_path, rel, cfg, storage)
+    assert row["status"] == "FAIL"
+    assert report["verdict"] == "FAIL"
+    assert any(r["check"] == "core_topics_present" and "no moov box" in r["message"] for r in report["fail_reasons"])
+    assert not report["technical"]["decode"]                                      # skipped full decode on broken segment
+    sheet = sheet_row(row)
+    assert sheet["Status"] == "Rejected" and sheet["Rejection group"] == "Missing data files"
+
+
+def test_pipeline_egocam_live_missing_tail_frame_map_passes(tmp_path):
+    storage = LocalStorage(tmp_path / "bucket")
+    rel = make_egocam_live(tmp_path / "bucket", segments=(900, 30))                # 31 s, 3.2% tail unmapped (<= 6%)
+    # Drop segment 1 rows from frame_map.csv (simulates small missing tail like SDC721)
+    fm = tmp_path / "bucket" / "raw" / rel / "frame_map.csv"
+    lines = [ln for ln in fm.read_text().splitlines() if ln.startswith("segment,") or ln.startswith("0,")]
+    fm.write_text("\n".join(lines) + "\n")
+    cfg = config(tmp_path, **{"source.bucket": "b", "source.raw_root": "raw/"})
+    row, report, out = _run_pipeline(tmp_path, rel, cfg, storage)
+    assert row["status"] == "PASS", report["fail_reasons"]
+    assert report["technical"]["frame_timing"]["cam0"]["non_monotonic"] == 0
+    assert report["clips"] and (out / "clips" / "clip_000" / "stereo_sbs.mp4").is_file()
+
+
+def test_pipeline_egocam_live_excessive_missing_frame_map_fails(tmp_path):
+    storage = LocalStorage(tmp_path / "bucket")
+    rel = make_egocam_live(tmp_path / "bucket", segments=(300, 300))               # 50% unmapped (> 6% cap -> FAIL)
+    fm = tmp_path / "bucket" / "raw" / rel / "frame_map.csv"
+    lines = [ln for ln in fm.read_text().splitlines() if ln.startswith("segment,") or ln.startswith("0,")]
+    fm.write_text("\n".join(lines) + "\n")
+    cfg = config(tmp_path, **{"source.bucket": "b", "source.raw_root": "raw/",
+                              "technical.min_recording_seconds": 10, "cropping.min_piece_seconds": 10})
+    row, report, _out = _run_pipeline(tmp_path, rel, cfg, storage)
+    assert row["status"] == "FAIL"
+    assert any(r["check"] == "core_topics_present" and "unmapped" in r["message"] for r in report["fail_reasons"])

@@ -27,17 +27,20 @@ from typing import Any
 import numpy as np
 
 from video_pipeline.core.errors import IngestionError
+from video_pipeline.core.io import write_json_atomic
 from video_pipeline.ingestion.formats.base import (
     IMU_IN_VIDEO,
     RecordingReader,
     check,
     contiguous_checks,
+    empty_table,
     frame_table,
     load_summary,
     write_segment,
 )
-from video_pipeline.ingestion.formats.mp4_common import HEVC_SAMPLE_ENTRIES, index_mp4, mp4_info, stream_mp4_segment
+from video_pipeline.ingestion.formats.mp4_common import HEVC_SAMPLE_ENTRIES, mp4_info, stream_mp4_segment
 from video_pipeline.ingestion.mcap_reader import IMU_COLUMNS, segment_dir
+from video_pipeline.ingestion.mp4_index import read_mp4_index
 
 logger = logging.getLogger("video_pipeline.ego")
 _EGOC_HEADER = struct.Struct("<4sIQII")
@@ -151,11 +154,17 @@ class EgoCamLiveReader(_EgoCam):
         np.savez(cache, **{f"seg_{k}": v for k, v in out.items()})
         return out
 
+    def fingerprint_extra(self) -> Any:
+        return {"egocam": self.cfg.get("formats.egocam"),
+                "max_missing_frame_share": self.cfg.get("technical.max_missing_frame_share")}
+
     def extract(self, stream_dir: Path) -> list[int]:
         frame_map = self._frame_map()
         numbers = []
         segments = self.segments()
+        summaries: list[tuple[int, dict[str, Any]]] = []
         last_t: int | None = None
+        last_seq: int | None = None
         for position, seg in enumerate(segments, start=1):
             numbers.append(seg.number)
             obj = seg.files["video"]
@@ -163,35 +172,91 @@ class EgoCamLiveReader(_EgoCam):
             summary = load_summary(stream_dir, seg.number)
             if summary is None or summary.get("objects") != identity:
                 t0 = time.perf_counter()
-                summary = self._extract_segment(stream_dir, seg, obj, frame_map.get(seg.number), last_t, identity)
+                summary = self._extract_segment(stream_dir, seg, obj, frame_map.get(seg.number), last_t, last_seq,
+                                                identity)
                 if position == 1 or position % 20 == 0 or position == len(segments):
                     logger.info("Segment %d/%d (%s, %.0f MB): %d frames%s | %.1f s", position, len(segments), seg.name,
                                 obj.size / 1e6, summary["cam0"]["frames"],
                                 f" | {summary['missing_topics']}" if summary["missing_topics"] else "",
                                 time.perf_counter() - t0)
+            summaries.append((seg.number, summary))
             if summary["cam0"]["last_t_ns"] is not None:
                 last_t = summary["cam0"]["last_t_ns"]
+            if summary.get("last_seq") is not None:
+                last_seq = int(summary["last_seq"])
+        if self.cfg.get("formats.egocam.allow_incomplete_frame_map") and summaries:
+            max_share = float(self.cfg.get("technical.max_missing_frame_share"))
+            total_frames = sum(int(s["cam0"]["frames"]) for _, s in summaries)
+            total_unmapped = sum(int(s.get("unmapped_frames", 0)) for _, s in summaries)
+            seg_nums = {num for num, _ in summaries}
+            extra_segs = sorted(set(frame_map) - seg_nums) if self.max_segments is None else []
+            mismatch: str | None = None
+            if total_frames > 0 and (total_unmapped / total_frames) > max_share:
+                mismatch = (f"frame_map.csv incomplete: {total_unmapped}/{total_frames} frames "
+                            f"({100 * total_unmapped / total_frames:.1f}%) unmapped "
+                            f"(fail above {100 * max_share:.0f}%)")
+            elif extra_segs and len(extra_segs) > int(len(summaries) * max_share):
+                mismatch = (f"frame_map.csv lists {len(frame_map)} segments "
+                            f"but video has {len(summaries)} chunks")
+            if mismatch:
+                target_num, target_sum = next(
+                    ((num, s) for num, s in reversed(summaries) if s.get("unmapped_frames", 0) > 0),
+                    summaries[-1],
+                )
+                if mismatch not in target_sum["missing_topics"]:
+                    target_sum["missing_topics"].append(mismatch)
+                    write_json_atomic(segment_dir(stream_dir, target_num) / "segment.json", target_sum)
         return numbers
 
     def _extract_segment(self, stream_dir: Path, seg, obj, frame_map: np.ndarray | None, last_t: int | None,
-                         identity) -> dict[str, Any]:
+                         last_seq: int | None, identity) -> dict[str, Any]:
         missing: list[str] = []
-        track = index_mp4(self, obj)
+        notes: list[str] = []
+        track = None
+        with self.open(obj) as stream:
+            try:
+                track = read_mp4_index(stream, obj.size)
+            except IngestionError as exc:
+                missing.append(f"{seg.name} ({exc})")
+        if track is not None and track.samples == 0:
+            missing.append(f"{seg.name} (0 video frames)")
+            track = None
+        if track is None:
+            empty = empty_table()
+            return write_segment(stream_dir, seg.number, seg.name, {"cam0": empty, "cam1": empty.copy()}, *_NO_IMU,
+                                 calibration=self.calibration() if seg.number == self.segments()[0].number else None,
+                                 missing=missing,
+                                 extra_arrays={"video_offsets": np.zeros(0, dtype=np.int64),
+                                               "seq": np.zeros(0, dtype=np.int64)},
+                                 info={"objects": identity, "mp4": {}, "width": None, "height": None,
+                                       "timing": "unreadable MP4", "last_seq": last_seq})
         n = track.samples
         fps = float(self.cfg.get("technical.expected_fps"))
         rel_ns = np.round((track.pts - track.pts[0]) * (1e9 / track.timescale)).astype(np.int64)
         timing = "frame_map.csv host receive time"
+        unmapped_frames = 0
         host_us = frame_map[:, 0] if frame_map is not None else None
         if host_us is not None and len(host_us) == n and np.all(frame_map >= 0):
             t_ns = host_us * 1000
             seq = frame_map[:, 1].copy()
         else:
             got = 0 if host_us is None else int(np.sum(host_us >= 0))
-            missing.append(f"frame_map.csv has {got} rows for this segment, the video {n} frames")
-            anchor = int(host_us[host_us >= 0][0]) * 1000 if got else ((last_t + int(1e9 / fps)) if last_t else 0)
+            unmapped_frames = abs(n - got)
+            msg = f"frame_map.csv has {got} rows for this segment, the video {n} frames"
+            if self.cfg.get("formats.egocam.allow_incomplete_frame_map"):
+                notes.append(msg)
+            else:
+                missing.append(msg)
+            step_ns = int(round(1e9 / fps))
+            anchor = int(host_us[host_us >= 0][0]) * 1000 if got else ((last_t + step_ns) if last_t is not None else 0)
+            if last_t is not None and anchor <= last_t:
+                anchor = last_t + step_ns
             t_ns = anchor + rel_ns
-            first_seq = int(frame_map[frame_map[:, 1] >= 0][0, 1]) if got else 0
-            seq = np.round(rel_ns * fps / 1e9).astype(np.int64) + first_seq
+            first_seq = (int(frame_map[frame_map[:, 1] >= 0][0, 1]) if got
+                         else ((last_seq + 1) if last_seq is not None else 0))
+            if last_seq is not None and first_seq <= last_seq:
+                first_seq = last_seq + 1
+            seq = np.arange(n, dtype=np.int64) + first_seq
             timing = "MP4 presentation times (frame_map.csv incomplete)"
         table = frame_table(t_ns, track.keys, track.keys, seg.number, track.sizes)
         extra = {"wrong_format": 0 if track.codec in HEVC_SAMPLE_ENTRIES else n}
@@ -200,7 +265,9 @@ class EgoCamLiveReader(_EgoCam):
                              missing=missing, extra_arrays={"video_offsets": track.offsets, "seq": seq},
                              camera_extra={"cam0": extra, "cam1": extra},
                              info={"objects": identity, "mp4": {"video": mp4_info(track, obj)}, "width": track.width,
-                                   "height": track.height, "timing": timing})
+                                   "height": track.height, "timing": timing, "notes": notes,
+                                   "unmapped_frames": unmapped_frames,
+                                   "last_seq": int(seq[-1]) if len(seq) else last_seq})
 
     def _segment_packets(self, stream_dir: Path, segment: int, rows: Mapping[str, Sequence[tuple[int, int]]]
                          ) -> Iterator[tuple[str, int, bytes]]:

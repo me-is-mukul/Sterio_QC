@@ -84,11 +84,42 @@ class Piece:
         return asdict(self)
 
 
+def _motion_allows_no_hands(labels: Mapping[str, Mapping[int, Mapping[str, Any]]], activity_models: Sequence[str],
+                            sample_index: int, *, max_gyro: float | None, max_changed: float | None) -> bool:
+    """Allow MediaPipe no_hands to cut when head/scene motion is low-to-moderate (protects active
+    workers whose hands are missed in dark/fisheye views while catching low-motion idle / phone use)."""
+    if max_gyro is None and max_changed is None:
+        return False
+    for model in activity_models:
+        rec = labels.get(model, {}).get(sample_index)
+        if not rec or rec.get("status") != "ok":
+            return False
+        lbl = rec.get("labels") or {}
+        if lbl.get("head_check") == "no IMU":
+            if max_changed is None:
+                return False
+            vals = [v for k in ("changed_prev", "changed_next") if (v := lbl.get(k)) is not None]
+            if not vals or max(float(v) for v in vals) > max_changed:
+                return False
+        else:
+            if max_gyro is None:
+                return False
+            gyro = lbl.get("gyro_median_rad_s")
+            if gyro is None or float(gyro) > max_gyro:
+                return False
+    return bool(activity_models)
+
+
 def decide_samples(samples: Sequence[Mapping[str, Any]], labels: Mapping[str, Mapping[int, Mapping[str, Any]]],
                    provides: Mapping[str, Sequence[str]], *, min_models: int, content_model: str | None = None,
-                   content_fields: Sequence[str] = ()) -> list[SampleDecision]:
+                   content_fields: Sequence[str] = (),
+                   require_idle_for_no_hands: bool = False,
+                   no_hands_max_gyro_rad_s: float | None = None,
+                   no_hands_max_changed_fraction: float | None = None) -> list[SampleDecision]:
     """``samples``: dicts with index, frame, t_s. ``labels[model][sample_index]``: cached records.
-    ``content_fields``: flags of ``content_model`` that make a sample cut (a failed answer flags nothing)."""
+    ``content_fields``: flags of ``content_model`` that make a sample cut (a failed answer flags nothing).
+    ``require_idle_for_no_hands``: when True, a ``no_hands`` vote only cuts if ``idle`` is also True,
+    unless ``no_hands_max_gyro_rad_s`` / ``no_hands_max_changed_fraction`` allow cutting under low motion."""
     activity_models = [m for m, roles in provides.items() if "activity" in roles]
     hands_models = [m for m, roles in provides.items() if "hands" in roles]
     if len(activity_models) < min_models or len(hands_models) < min_models:
@@ -104,10 +135,17 @@ def decide_samples(samples: Sequence[Mapping[str, Any]], labels: Mapping[str, Ma
         activity = {m: vote(m, "activity") for m in activity_models}
         hands = {m: vote(m, "hands") for m in hands_models}
         content = {f: vote(content_model, f) is True for f in content_fields} if content_model else {}
+        is_idle = all(v == "idle" for v in activity.values())
+        is_no_hands = all(v == "none" for v in hands.values())
+        if require_idle_for_no_hands and is_no_hands and not is_idle:
+            is_no_hands = _motion_allows_no_hands(
+                labels, activity_models, s["index"],
+                max_gyro=no_hands_max_gyro_rad_s, max_changed=no_hands_max_changed_fraction,
+            )
         decisions.append(SampleDecision(
             index=s["index"], frame=s["frame"], t_s=s["t_s"],
-            idle=all(v == "idle" for v in activity.values()),
-            no_hands=all(v == "none" for v in hands.values()),
+            idle=is_idle,
+            no_hands=is_no_hands,
             activity_votes=activity, hands_votes=hands, content=content))
     return decisions
 

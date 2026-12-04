@@ -8,8 +8,8 @@ detection:
   mediapipe:
     model_path: models/hand_landmarker.task   # relative to this folder; downloaded automatically if missing
     num_hands: 4                              # > 2 so that other people's hands are recognised as such
-    min_hand_detection_confidence: 0.5
-    min_hand_presence_confidence: 0.5
+    min_hand_detection_confidence: 0.3
+    min_hand_presence_confidence: 0.3
     # Camera wearer's hands vs other people's (hand size = landmark box diagonal / view height)
     min_hand_size: 0.08                       # smaller = far away = someone else's
     max_pointing_down: 0.5                    # pointing down the frame (towards the camera) ...

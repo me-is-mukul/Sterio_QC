@@ -30,6 +30,7 @@ from video_pipeline.core.gcp_auth import get_credentials
 from video_pipeline.core.io import utc_now, write_text_atomic
 from video_pipeline.core.logging_setup import LoggingController
 from video_pipeline.ingestion.formats import PER_SEGMENT_FORMATS, classify, detect_format
+from video_pipeline.ingestion.formats.detect import hydra_chunk_parent
 from video_pipeline.ingestion.gcs import GcsStorage, SessionRef, parse_gs_url
 from video_pipeline.reporting.reference_sheet import detail_csv, sheet_csv
 
@@ -130,15 +131,35 @@ def discover_sessions(storage: GcsStorage, bucket: str, prefix: str, segment_pat
         if obj.name.endswith("/"):
             continue
         folders[obj.name.rsplit("/", 1)[0] + "/" if "/" in obj.name else ""].append(obj)
-    found, skipped = [], 0
+    # Chunked Hydra sessions store chunks in <session>/chunks/NNN/. Absorb chunk folders into their
+    # parent session when the parent is inside `prefix` and does not already have a flat video.h265.
+    chunk_children: dict[str, list] = defaultdict(list)
+    absorbed: set[str] = set()
     for folder in sorted(folders):
-        names = [o.name[len(folder):] for o in folders[folder]]
-        fmt = detect_format(names, segment_pattern)
-        if fmt is None or not folder:
+        parent = hydra_chunk_parent(folder)
+        if parent is None or not parent.startswith(prefix):
+            continue
+        parent_names = [o.name[len(parent):] for o in folders.get(parent, ())]
+        if "video.h265" in parent_names:
+            continue
+        parent_fmt = detect_format(parent_names, segment_pattern)
+        if parent_fmt not in {None, "hydra"}:
+            continue
+        chunk_children[parent].extend(folders[folder])
+        absorbed.add(folder)
+    candidate_folders = sorted((set(folders) - absorbed) | set(chunk_children))
+    found, skipped = [], 0
+    for folder in candidate_folders:
+        objs = folders.get(folder, []) + chunk_children.get(folder, [])
+        if not folder:
             skipped += 1
             continue
-        listing = classify(SessionRef(bucket=bucket, raw_root="", relative=folder.rstrip("/")), folders[folder],
+        listing = classify(SessionRef(bucket=bucket, raw_root="", relative=folder.rstrip("/")), objs,
                            segment_pattern)
+        fmt = listing.format
+        if fmt is None:
+            skipped += 1
+            continue
         url = f"gs://{bucket}/{folder}"
         if fmt in PER_SEGMENT_FORMATS and listing.segments:
             for seg in listing.segments:

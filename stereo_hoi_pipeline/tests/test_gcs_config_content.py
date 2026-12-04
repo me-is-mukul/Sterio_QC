@@ -71,6 +71,18 @@ def test_default_config_is_valid():
     cfg = load_ego_configuration(find_project_root())
     assert cfg.get("labelling.interval_seconds") == 2 and cfg.get("cropping.cut_seconds") == 10
     assert cfg.get("cropping.min_piece_seconds") == 30
+    assert cfg.get("cropping.keyframe_snap_max_seconds") == 1
+    assert cfg.get("cropping.require_idle_for_no_hands") is True
+    assert cfg.get("cropping.no_hands_max_gyro_rad_s") == 0.35
+    assert cfg.get("cropping.no_hands_max_changed_fraction") == 0.50
+    assert cfg.get("formats.egocam.allow_incomplete_frame_map") is True
+    assert cfg.get("technical.fps_tolerance") == 1.5
+    assert cfg.get("technical.max_missing_frame_share") == 0.06
+    assert cfg.get("technical.imu_max_gap_seconds") == 1.0
+    assert cfg.get("technical.min_recording_seconds") == 30
+    assert cfg.get("technical.max_non_monotonic_frames") == 5
+    assert cfg.get("mediapipe.min_hand_size") == 0.08 and cfg.get("mediapipe.max_pointing_down") == 0.5
+    assert cfg.get("motion.max_changed_fraction") == 0.20 and cfg.get("motion.max_gyro_rad_s") == 0.25
     assert cfg.get("calibration.max_median_vertical_px") == 1.5 and cfg.get("calibration.max_p95_vertical_px") == 5.0
 
 

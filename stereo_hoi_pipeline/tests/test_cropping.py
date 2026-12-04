@@ -168,3 +168,49 @@ def test_defect_ranges():
     assert defect_frame_ranges([(1.0, 2.0)], 30, 1000) == [(30, 59)]
     assert defect_frame_ranges([(0.0, 100.0)], 30, 300) == [(0, 299)]
     assert defect_frame_ranges([(5.0, 5.01)], 30, 1000) == [(150, 150)]
+
+
+def test_require_idle_for_no_hands():
+    # Active motion + no_hands: kept when require_idle_for_no_hands=True; idle + no_hands: cut.
+    act = ["working"] * 6 + ["idle"] * 6
+    hands = ["none"] * 12
+    labels = _labels(act, act, hands_a=hands, hands_b=hands)
+    strict = decide_samples(_samples(12), labels, PROVIDES, min_models=2, require_idle_for_no_hands=False)
+    lenient = decide_samples(_samples(12), labels, PROVIDES, min_models=2, require_idle_for_no_hands=True)
+    assert all(d.no_hands for d in strict)
+    assert [d.no_hands for d in lenient] == [False] * 6 + [True] * 6
+    assert [d.idle for d in lenient] == [False] * 6 + [True] * 6
+
+
+def test_motion_gated_no_hands():
+    # IMU rig: low gyro (<=0.35) lets no_hands cut; active gyro (>0.35) protects active workers.
+    provides = {"hands": ["hands"], "idle": ["activity"]}
+    samples = _samples(4)
+    imu_labels = {
+        "hands": {k: {"status": "ok", "labels": {"hands": "none"}} for k in range(4)},
+        "idle": {
+            0: {"status": "ok", "labels": {"activity": "moving", "gyro_median_rad_s": 0.12, "changed_prev": 0.4}},
+            1: {"status": "ok", "labels": {"activity": "moving", "gyro_median_rad_s": 0.35, "changed_prev": 0.7}},
+            2: {"status": "ok", "labels": {"activity": "moving", "gyro_median_rad_s": 0.55, "changed_prev": 0.1}},
+            3: {"status": "ok", "labels": {"activity": "idle", "gyro_median_rad_s": 0.05, "changed_prev": 0.05}},
+        },
+    }
+    d_imu = decide_samples(samples, imu_labels, provides, min_models=1, require_idle_for_no_hands=True,
+                           no_hands_max_gyro_rad_s=0.35, no_hands_max_changed_fraction=0.50)
+    assert [x.no_hands for x in d_imu] == [True, True, False, True]
+
+    # Eye 2 (no IMU): falls back to changed_prev/changed_next <= 0.50
+    no_imu_labels = {
+        "hands": {k: {"status": "ok", "labels": {"hands": "none"}} for k in range(3)},
+        "idle": {
+            0: {"status": "ok", "labels": {"activity": "moving", "head_check": "no IMU",
+                                           "changed_prev": 0.30, "changed_next": 0.45}},
+            1: {"status": "ok", "labels": {"activity": "moving", "head_check": "no IMU",
+                                           "changed_prev": 0.30, "changed_next": 0.65}},
+            2: {"status": "ok", "labels": {"activity": "idle", "head_check": "no IMU",
+                                           "changed_prev": 0.10, "changed_next": 0.10}},
+        },
+    }
+    d_eye2 = decide_samples(_samples(3), no_imu_labels, provides, min_models=1, require_idle_for_no_hands=True,
+                            no_hands_max_gyro_rad_s=0.35, no_hands_max_changed_fraction=0.50)
+    assert [x.no_hands for x in d_eye2] == [True, False, True]

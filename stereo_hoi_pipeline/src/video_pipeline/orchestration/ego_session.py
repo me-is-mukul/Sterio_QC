@@ -486,7 +486,10 @@ def _step_technical(state: State, services: Services) -> dict[str, Any]:
     step = _sample_step(cfg)
     decode = None
     calib_indices: list[int] = []
-    if pairing["ok"] and n > 0:
+    has_missing_parts = any(s.get("missing_topics") for s in summaries)
+    if pairing["ok"] and n > 0 and has_missing_parts:
+        logger.warning("Skipping video decode because one or more segments have missing or unreadable parts.")
+    if pairing["ok"] and n > 0 and not has_missing_parts:
         calib_indices = calibration_frame_indices(n, step, cfg.get("calibration.pairs"))
         settings = DecodeSettings(fps=int(tech["expected_fps"]), sample_step=step,
                                   sample_max_width=cfg.get("labelling.image_max_width"),
@@ -741,7 +744,10 @@ def _step_cropping(state: State, services: Services) -> dict[str, Any]:
     content_model = _content_model(cfg)
     decisions = decide_samples(sample_rows, labels, provides, min_models=crop["min_models_per_decision"],
                                content_model=content_model,
-                               content_fields=cfg.get("content.cut_as_stretches") if content_model else ())
+                               content_fields=cfg.get("content.cut_as_stretches") if content_model else (),
+                               require_idle_for_no_hands=bool(crop.get("require_idle_for_no_hands", False)),
+                               no_hands_max_gyro_rad_s=crop.get("no_hands_max_gyro_rad_s"),
+                               no_hands_max_changed_fraction=crop.get("no_hands_max_changed_fraction"))
     cuts = reason_runs(decisions, crop["cut_seconds"])
     ranges = [(c.first_frame, c.last_frame) for c in cuts]
     defects = []

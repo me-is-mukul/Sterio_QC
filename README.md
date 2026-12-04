@@ -70,7 +70,7 @@ Nothing has to be configured.
 |---|---|---|---|---|
 | **robocap** (RoboCap) | `robocap_segment<N>_<file>` | segments numbered from **1** with no gaps; in each segment `video_left_front.mp4`, `video_right_front.mp4` and `imu_left.db` | the two front cameras (HEVC MP4) as left/right eye; IMU from `imu_left.db` | **one segment** (`<folder>/#seg<N>`) |
 | **mcap** (MCAP) | `ego_<NNNN>.mcap` | `session.json` and `ego_0000.mcap`, …, numbered from **0** with no gaps | topics `/ego/camera/0`, `/ego/camera/1` (H.265) and `/ego/imu/0/raw` | the whole folder |
-| **hydra** (OpenRobot) | `video.h265`, `frames.idx`, `h265_frame_meta.csv` or `stereo_calibration.bin` | `video.h265`, `frames.idx`, `h265_frame_meta.csv` | one side-by-side HEVC picture (left half / right half); IMU from `h265_imu.csv`; width from `meta.json` | the whole folder |
+| **hydra** (OpenRobot) | `video.h265`, `frames.idx`, `h265_frame_meta.csv`, `stereo_calibration.bin`, or `chunks/000/` | `video.h265`, `frames.idx`, `h265_frame_meta.csv` (flat, or contiguous `chunks/000..NNN/` subfolders) | one side-by-side HEVC picture (left half / right half); IMU from `h265_imu.csv`; width from `meta.json` (or `default_width`) | the whole folder |
 | **egocam_live** (Eye 2 (live)) | `video_live_<NNNN>.mp4` or `frame_map.csv` | `frame_map.csv` and `video_live_0000.mp4`, …, numbered from **0** with no gaps | side-by-side HEVC MP4s, eye crop from `calibration.json`; frame times and lost frames from `frame_map.csv` | the whole folder |
 | **egocam_egoc** (Eye 2) | `capture.egoc` (or only `calibration.json`) | `capture.egoc` | side-by-side MJPEG container, eye crop from `calibration.json` | the whole folder |
 
@@ -197,16 +197,19 @@ technical:
 | Shortest recording that can pass | `technical.min_recording_seconds` | `30` |
 | Also cut black / frozen stretches | `cropping.cut_defects` | `true` |
 | How many models must agree before a cut | `cropping.min_models_per_decision` | `1` |
+| Gate MediaPipe `no_hands` cuts on low/moderate motion | `cropping.require_idle_for_no_hands`, `no_hands_max_gyro_rad_s`, `no_hands_max_changed_fraction` | `true`, `0.35`, `0.50` |
 | Time between labelled frames | `labelling.interval_seconds` | `2` |
-| Frame rate and tolerance | `technical.expected_fps`, `technical.fps_tolerance` | `30`, `0.5` |
-| Lost frames allowed before FAIL | `technical.max_missing_frame_share` | `0.05` (5 %) |
-| Gap that splits the kept footage | `technical.max_frame_gap_seconds` | `0.25` |
-| Left/right eye time offset allowed | `technical.max_eye_offset_ms` | `5` |
-| Black / frozen detection; share of the recording that fails it | `technical.black_*`, `technical.freeze_*`, `technical.max_defect_fraction` | 5 s, 5 s, `0.5` |
-| IMU checks (gaps, rate, coverage) | `technical.imu_*` | see the file |
+| Frame rate and tolerance | `technical.expected_fps`, `technical.fps_tolerance` | `30`, `1.5` |
+| Lost frames allowed before FAIL (also caps EGO-CAM unmapped frames) | `technical.max_missing_frame_share` | `0.06` (6 %) |
+| Gap that splits the kept footage | `technical.max_frame_gap_seconds` | `0.5` |
+| Left/right eye time offset allowed | `technical.max_eye_offset_ms` | `10` |
+| Unpaired edge frames trimmed per end / non-monotonic timestamps tolerated | `technical.max_unpaired_edge_frames`, `technical.max_non_monotonic_frames` | `5`, `5` |
+| Black / frozen detection; share of the recording that fails it | `technical.black_*`, `technical.freeze_*`, `technical.max_defect_fraction` | 10 s, 10 s, `0.5` |
+| IMU checks (max gap, coverage margin, rate tolerance) | `technical.imu_max_gap_seconds`, `imu_coverage_tolerance_seconds`, `imu_rate_tolerance` | `1.0 s`, `1.0 s`, `0.15` (±15 %) |
+| EGO-CAM live incomplete `frame_map.csv` fallback (capped at `max_missing_frame_share`) | `formats.egocam.allow_incomplete_frame_map` | `true` |
 | Rectified / unrectified limits | `calibration.max_median_vertical_px`, `calibration.max_p95_vertical_px` | `1.5`, `5.0` |
-| Hand detector sensitivity | `mediapipe.min_hand_detection_confidence`, `mediapipe.min_hand_presence_confidence`, `mediapipe.both_eyes` | `0.3`, `0.3`, `true` |
-| Idle detector sensitivity | `motion.max_changed_fraction`, `motion.max_gyro_rad_s` | `0.02`, `0.15` |
+| Hand detector sensitivity & strict wearer-only filter | `mediapipe.min_hand_detection_confidence`, `min_hand_presence_confidence`, `min_hand_size`, `max_pointing_down`, `both_eyes` | `0.2`, `0.2`, `0.08`, `0.5`, `true` |
+| Idle detector sensitivity | `motion.max_changed_fraction`, `motion.max_gyro_rad_s` | `0.20`, `0.25` |
 | Content screen (minors, phone, private moments, lens, headset not worn) | `content.enabled`, `content.cut_as_stretches` | `false`, all five cut as stretches |
 | Which robocap cameras are the eyes | `formats.robocap.cameras` | `[video_left_front.mp4, video_right_front.mp4]` |
 | MCAP segment file names | `source.segment_pattern` | `^ego_(\d+)\.mcap$` |
@@ -305,8 +308,8 @@ Six-Cam,<category>,,<camera>,gs://<bucket>/<path>.mp4,<notes>
 | Egocentric QA batch | Stereo HOI pipeline | Hand and technical QC |
 |---|---|---|
 | [All checks, formats, results, models](stereo_hoi_pipeline/docs/ego_qa.md) | [Overview and usage](stereo_hoi_pipeline/README.md) | [Usage and PASS rules](hand_qc/README.md) |
-| [Decisions with the client](talking_to_mukul.md) | [Setup, model option, Docker, troubleshooting](stereo_hoi_pipeline/docs/guide.md) | [Methodology and limitations](hand_qc/docs/METHODOLOGY.md) |
-| | [Review playbook](stereo_hoi_pipeline/docs/qc_playbook.md) · [Stages and CLI](stereo_hoi_pipeline/docs/pipeline.md) | [Output file formats](hand_qc/docs/DATA_FORMAT.md) |
+| [Process flow & output diagram](stereo_hoi_pipeline/docs/ego_qa_architecture.md) ([HTML](stereo_hoi_pipeline/docs/ego_qa_architecture.html)) | [Setup, model option, Docker, troubleshooting](stereo_hoi_pipeline/docs/guide.md) | [Methodology and limitations](hand_qc/docs/METHODOLOGY.md) |
+| [Decisions with the client](talking_to_mukul.md) | [Review playbook](stereo_hoi_pipeline/docs/qc_playbook.md) · [Stages and CLI](stereo_hoi_pipeline/docs/pipeline.md) | [Output file formats](hand_qc/docs/DATA_FORMAT.md) |
 | | [Detectors](stereo_hoi_pipeline/docs/inference.md) · [Dashboard](stereo_hoi_pipeline/docs/dashboard.md) · [Data schema](stereo_hoi_pipeline/docs/data_schema.md) | |
 | | [Architecture](stereo_hoi_pipeline/docs/architecture.md) · [Reproducibility](stereo_hoi_pipeline/docs/reproducibility.md) · [Decisions](stereo_hoi_pipeline/docs/decisions.md) | |
 

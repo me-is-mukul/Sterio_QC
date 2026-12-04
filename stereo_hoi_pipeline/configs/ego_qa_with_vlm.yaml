@@ -26,3 +26,4 @@ content:
 
 cropping:
   min_models_per_decision: 2     # both models must agree before anything is cut
+  require_idle_for_no_hands: false

@@ -38,8 +38,9 @@ from video_pipeline.ingestion.formats.base import (
     load_summary,
     write_segment,
 )
-from video_pipeline.ingestion.formats.mp4_common import HEVC_SAMPLE_ENTRIES, index_mp4, mp4_info, stream_mp4_segment
+from video_pipeline.ingestion.formats.mp4_common import HEVC_SAMPLE_ENTRIES, mp4_info, stream_mp4_segment
 from video_pipeline.ingestion.mcap_reader import CAMERA_KEYS, IMU_COLUMNS
+from video_pipeline.ingestion.mp4_index import read_mp4_index
 
 logger = logging.getLogger("video_pipeline.ego")
 G = 9.80665
@@ -125,10 +126,15 @@ class RobocapReader(RecordingReader):
                 missing.append(role)
                 tables[cam] = empty_table()
                 continue
-            try:
-                track = index_mp4(self, obj)
-            except IngestionError as exc:
-                missing.append(f"{role} ({exc})")
+            with self.open(obj) as stream:
+                try:
+                    track = read_mp4_index(stream, obj.size)
+                except IngestionError as exc:
+                    missing.append(f"{role} ({exc})")
+                    tables[cam] = empty_table()
+                    continue
+            if track.samples == 0:
+                missing.append(f"{role} (0 video frames)")
                 tables[cam] = empty_table()
                 continue
             start = track.tags.get("comment", "").strip()

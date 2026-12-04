@@ -112,6 +112,8 @@ def test_recording_names():
     assert date_and_headset("delivery-01/SDC612/20261103_055541_session1#seg10") == ("delivery-01", "SDC612")
     assert rejection_group("decodes_end_to_end_cam1") == "Video file does not decode"
     assert rejection_group("frame_timing_cam0") == "Frame rate too low or unsteady"
+    assert rejection_group("frame_map_present") == "Missing data files"
+    assert rejection_group("video_present") == "Missing data files"
 
 
 def _report(verdict="PASS", fails=(), kept=1062.0, source=1299.1, stretches=None, no_video=0.0):
