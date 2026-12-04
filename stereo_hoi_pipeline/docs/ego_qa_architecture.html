@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Stereo QC Pipeline — Process Flow & Output Structure (Tier 2)</title>
+<style>
+  :root {
+    --background: #f8fafc;
+    --foreground: #0f172a;
+    --card: #ffffff;
+    --secondary: #f1f5f9;
+    --border: #e2e8f0;
+    --muted-foreground: #475569;
+    --primary: #4f46e5;
+    --info: #2563eb;
+    --success: #16a34a;
+    --warning: #d97706;
+    --destructive: #dc2626;
+    --chart-1: #2563eb;
+    --chart-2: #059669;
+    --radius: 10px;
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: #0b0f19;
+      --foreground: #e2e8f0;
+      --card: #111827;
+      --secondary: #1e293b;
+      --border: #334155;
+      --muted-foreground: #94a3b8;
+      --primary: #818cf8;
+      --info: #60a5fa;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --destructive: #f87171;
+      --chart-1: #60a5fa;
+      --chart-2: #34d399;
+    }
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--background);
+    font-family: var(--font-sans);
+    color: var(--foreground);
+    font-size: 12.5px;
+    line-height: 1.4;
+    padding: 20px 16px;
+  }
+  .container {
+    max-width: 960px;
+    margin: 0 auto;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+  }
+  .section {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-bottom: 12px;
+  }
+  .section:last-child { margin-bottom: 0; }
+  .sec-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .sec-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 10.5px;
+    color: var(--muted-foreground);
+  }
+  .leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    display: inline-block;
+  }
+
+  /* Flow diagram */
+  .flow {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .node-row {
+    display: grid;
+    grid-template-columns: 1fr 158px;
+    gap: 10px;
+    align-items: stretch;
+  }
+  .node-row.single {
+    grid-template-columns: 1fr;
+  }
+  .stage {
+    position: relative;
+    background: var(--secondary);
+    border: 1px solid var(--border);
+    border-left: 3.5px solid var(--chart-1);
+    border-radius: 7px;
+    padding: 9px 12px;
+  }
+  .stage.gate { border-left-color: var(--destructive); }
+  .stage.info { border-left-color: var(--info); }
+  .stage.local { border-left-color: var(--chart-2); }
+  .stage.opt {
+    border-left-color: var(--muted-foreground);
+    border-style: dashed;
+    border-left-style: solid;
+    opacity: 0.8;
+  }
+  .stage.input { border-left-color: var(--primary); }
+  .stage.export { border-left-color: var(--success); }
+
+  .stage-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+    flex-wrap: wrap;
+  }
+  .stage-name {
+    font-weight: 700;
+    font-size: 12.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .step-num {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--muted-foreground);
+  }
+  .badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .b-gate { background: color-mix(in srgb, var(--destructive) 16%, transparent); color: var(--destructive); }
+  .b-info { background: color-mix(in srgb, var(--info) 16%, transparent); color: var(--info); }
+  .b-local { background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success); }
+  .b-off { background: color-mix(in srgb, var(--muted-foreground) 16%, transparent); color: var(--muted-foreground); }
+  .b-stream { background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); }
+
+  .stage-desc {
+    font-size: 11.5px;
+    color: var(--muted-foreground);
+  }
+  .stage-desc strong { color: var(--foreground); font-weight: 600; }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 6px;
+  }
+  .chip {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--foreground);
+  }
+
+  /* Parallel sub-boxes inside Labelling */
+  .sub-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .sub-box {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+  .sub-box-title {
+    font-weight: 700;
+    font-size: 11px;
+    margin-bottom: 2px;
+  }
+  .sub-box-body {
+    color: var(--muted-foreground);
+    font-size: 10.5px;
+  }
+
+  /* FAIL side branch */
+  .fail-branch {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .h-arrow {
+    color: var(--destructive);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .fail-box {
+    flex: 1;
+    background: color-mix(in srgb, var(--destructive) 10%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--destructive) 40%, var(--border));
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 10.5px;
+  }
+  .fail-box strong {
+    display: block;
+    color: var(--destructive);
+    font-size: 11px;
+    margin-bottom: 2px;
+  }
+  .fail-box span {
+    color: var(--muted-foreground);
+    line-height: 1.3;
+    display: block;
+  }
+
+  /* Downward connector */
+  .v-conn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-left: 26px;
+    height: 18px;
+    color: var(--muted-foreground);
+    font-size: 10.5px;
+    font-family: var(--font-mono);
+  }
+  .v-line {
+    width: 14px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Output trees */
+  .out-grid {
+    display: grid;
+    grid-template-columns: 1.25fr 0.95fr;
+    gap: 12px;
+  }
+  .tree-card {
+    background: var(--secondary);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 12px;
+  }
+  .tree-title {
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 2px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .tree-path {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--muted-foreground);
+    margin-bottom: 9px;
+    word-break: break-all;
+  }
+  .tree {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .t-row {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px;
+    align-items: baseline;
+  }
+  .t-name {
+    color: var(--foreground);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .t-name.dir { color: var(--chart-1); }
+  .t-name.last { color: var(--success); }
+  .t-note {
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    color: var(--muted-foreground);
+  }
+  .t-indent { padding-left: 16px; }
+  .t-indent2 { padding-left: 32px; }
+
+  .rule-strip {
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    font-size: 11px;
+  }
+  .rule-item {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 8px;
+  }
+  .rule-item strong {
+    display: block;
+    font-size: 10.5px;
+    margin-bottom: 2px;
+  }
+  .rule-item span {
+    color: var(--muted-foreground);
+    font-size: 10.5px;
+  }
+
+  @media (max-width: 640px) {
+    .node-row { grid-template-columns: 1fr; }
+    .fail-branch { padding-left: 14px; }
+    .sub-grid, .out-grid, .rule-strip { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- PART 1: PROCESS FLOW -->
+  <div class="section">
+    <div class="sec-head">
+      <div class="sec-title">1. Stereo QC Pipeline — Process Flow (Tier 2 Local, $0)</div>
+      <div class="legend">
+        <span class="leg-item"><span class="dot" style="background:var(--destructive);"></span>Hard PASS/FAIL Gate</span>
+        <span class="leg-item"><span class="dot" style="background:var(--info);"></span>Informational</span>
+        <span class="leg-item"><span class="dot" style="background:var(--chart-2);"></span>$0 Local Model</span>
+        <span class="leg-item"><span class="dot" style="background:var(--muted-foreground);"></span>Optional VLM (OFF)</span>
+      </div>
+    </div>
+
+    <div class="flow">
+      <!-- INPUT -->
+      <div class="node-row single">
+        <div class="stage input">
+          <div class="stage-top">
+            <div class="stage-name"><span class="step-num">IN</span> GCS Source Discovery &amp; Format Auto-Detection</div>
+            <span class="badge b-stream">Streamed · 0 Raw Video on Disk</span>
+          </div>
+          <div class="stage-desc">Scans <code>--source gs://&lt;bucket&gt;/&lt;folder&gt;/</code>, pins exact GCS object generations, and detects rig format per session folder (<code>robocap</code> judged per <code>#segN</code>; chunked <code>hydra/chunks/000..NNN</code> stitched under parent).</div>
+          <div class="chips">
+            <span class="chip">mcap</span>
+            <span class="chip">robocap (#segN)</span>
+            <span class="chip">hydra (flat + chunks/)</span>
+            <span class="chip">egocam_live</span>
+            <span class="chip">egocam_egoc</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="v-conn"><span class="v-line">↓</span> <span>16 MB ranged reads (never saves raw video)</span></div>
+
+      <!-- STEP 1: EXTRACT -->
+      <div class="node-row">
+        <div class="stage gate">
+          <div class="stage-top">
+            <div class="stage-name"><span class="step-num">01</span> extract — Integrity Check &amp; Unified Index</div>
+            <span class="badge b-gate">Gate 1</span>
+          </div>
+          <div class="stage-desc">Checks required files &amp; gap-free segment numbering. Builds format-independent per-segment tables (<code>cam0.npy</code>, <code>cam1.npy</code>, SI <code>imu_t.npy</code>/<code>imu.npy</code>). EGO-CAM incomplete <code>frame_map.csv</code> fallback capped at <strong>≤ 6%</strong> unmapped.</div>
+        </div>
+        <div class="fail-branch">
+          <span class="h-arrow">→</span>
+          <div class="fail-box"><strong>FAIL Fast</strong><span>Missing file, gapped segment, or &gt;6% unmapped</span></div>
+        </div>
+      </div>
+
+      <div class="v-conn"><span class="v-line">↓</span> <span>Unified frame + IMU tables assembled</span></div>
+
+      <!-- STEP 2: TECHNICAL -->
+      <div class="node-row">
+        <div class="stage gate">
+          <div class="stage-top">
+            <div class="stage-name"><span class="step-num">02</span> technical — Timing, IMU, Full Decode &amp; Defects</div>
+            <span class="badge b-gate">Gate 2 · 15 Checks</span>
+          </div>
+          <div class="stage-desc">
+            <strong>Video:</strong> <code>30 ± 1.5 fps</code>, missing <code>≤ 6%</code> (gaps <code>&gt; 0.5 s</code> split clips), non-monotonic <code>≤ 5</code>, eye offset <code>≤ 10 ms</code> (≤ 5 edge frames trimmed), length <code>≥ 30 s</code>.<br/>
+            <strong>IMU</strong> (MCAP/RoboCap/Hydra): same clock <code>≤ 5 s</code>, coverage <code>≤ 1.0 s</code>, max gap <code>≤ 1.0 s</code>, rate <code>±15%</code> / 10 s.<br/>
+            <strong>Decode:</strong> 100% end-to-end FFmpeg decode (0 errors) + <code>blackdetect</code>/<code>freezedetect</code> (<code>≥ 10 s</code>; fail if <code>≥ 50%</code>). Extracts 2 s JPEGs + 24 stereo PNGs in same pass.
+          </div>
+        </div>
+        <div class="fail-branch">
+          <span class="h-arrow">→</span>
+          <div class="fail-box"><strong>FAIL Fast</strong><span>Write report + logs only (no clips)</span></div>
+        </div>
+      </div>
+
+      <div class="v-conn"><span class="v-line">↓</span> <span>24 stereo PNG pairs + 0.5 fps sampled JPEGs</span></div>
+
+      <!-- STEP 3: CALIBRATION -->
+      <div class="node-row single">
+        <div class="stage info">
+          <div class="stage-top">
+            <div class="stage-name"><span class="step-num">03</span> calibration — Stereo Epipolar Error &amp; Eye Order</div>
+            <span class="badge b-info">Informational (Never Fails)</span>
+          </div>
+          <div class="stage-desc">Matches 24 stereo pairs (RANSAC <code>3 px</code>): <strong>rectified</strong> if median vertical error <code>≤ 1.5 px</code> &amp; p95 <code>≤ 5.0 px</code> (≥ 200 inliers / ≥ 10 pairs), else <strong>unrectified</strong>. Verifies true left/right eye order from horizontal disparity (<code>eyes_swapped</code> flag).</div>
+        </div>
+      </div>
+
+      <div class="v-conn"><span class="v-line">↓</span> <span>Every 2 s sample (0.5 fps), cached in labels/</span></div>
+
+      <!-- STEP 4: LABELLING -->
+      <div class="node-row single">
+        <div class="stage local">
+          <div class="stage-top">
+            <div class="stage-name"><span class="step-num">04</span> labelling — Local Wearer-Only Hands &amp; Motion Idle</div>
+            <span class="badge b-local">$0 Local · No API</span>
+          </div>
+          <div class="sub-grid">
+            <div class="sub-box">
+              <div class="sub-box-title">MediaPipe Hand Landmarker (both eyes)</div>
+              <div class="sub-box-body">Conf <code>0.2</code>, max 4 hands → strict wearer filter (<code>min_size 0.08</code>, <code>max_down 0.5</code>) drops bystander hands → <code>both / one / none</code>.</div>
+            </div>
+            <div class="sub-box">
+              <div class="sub-box-title">Motion + Gyro Idle (model-free)</div>
+              <div class="sub-box-body">160 px frame diff (<code>Δpx &gt; 20</code>) ≤ <code>0.20</code> prev &amp; next <strong>AND</strong> ±1 s median gyro ≤ <code>0.25 rad/s</code> (image-only on EGO-CAM) → <code>idle / moving</code>.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="v-conn"><span class="v-line">↓</span> <span>Per-sample votes + brightness / sharpness</span></div>
+
+      <!-- STEP 5/7 OPTIONAL VLM -->
+      <div class="node-row single">
+        <div class="stage opt">
+          <div class="stage-top">
+            <div class="stage-name"><span class="step-num">05 / 07</span> content_recording &amp; content_clips — Semantic VLM Screen</div>
+            <span class="badge b-off">OFF in Tier 2 (content.enabled: false)</span>
+          </div>
+          <div class="stage-desc">Skipped in Tier 2. Enabled only with <code>--config configs/ego_qa_gemini.yaml</code> or <code>ego_qa_with_vlm.yaml</code> (screens minors &lt;18, phone use, private moments, blocked lens, third-person, staged/repetitive work).</div>
+        </div>
+      </div>
+
+      <div class="v-conn"><span class="v-line">↓</span> <span>Flagged sample runs + defect intervals + missing-frame gaps</span></div>
+
+      <!-- STEP 6: CROPPING -->
+      <div class="node-row">
+        <div class="stage gate">
+          <div class="stage-top">
+            <div class="stage-name"><span class="step-num">06</span> cropping — Motion-Gated Cuts &amp; Keyframe Snap</div>
+            <span class="badge b-gate">Gate 3 · ≥ 30 s Left</span>
+          </div>
+          <div class="stage-desc">
+            • Cuts consecutive flagged runs spanning <strong>≥ 10 s</strong> (<code>idle</code> + motion-gated <code>no_hands</code>: gyro <code>≤ 0.35 rad/s</code> on IMU rigs or <code>Δpx ≤ 0.50</code> on EGO-CAM) + black/frozen stretches.<br/>
+            • Splits remaining video at every missing-frame gap <strong>&gt; 0.5 s</strong> → shrinks inward to common stereo keyframes → drops pieces <strong>&lt; 30 s</strong> (<code>short_piece</code>).
+          </div>
+        </div>
+        <div class="fail-branch">
+          <span class="h-arrow">→</span>
+          <div class="fail-box"><strong>FAIL (nothing_left)</strong><span>Zero pieces ≥ 30 s survive cutting</span></div>
+        </div>
+      </div>
+
+      <div class="v-conn"><span class="v-line">↓</span> <span>Kept [start, stop) keyframe ranges → PASS</span></div>
+
+      <!-- STEP 8: CLIPS -->
+      <div class="node-row single">
+        <div class="stage export">
+          <div class="stage-top">
+            <div class="stage-name"><span class="step-num">08</span> clips — Lossless Stream-Copy Export, IMU Slice &amp; Atomic Upload</div>
+            <span class="badge b-local">PASS · Bit-Identical Video</span>
+          </div>
+          <div class="stage-desc">Re-streams only kept raw HEVC/MJPEG packets from GCS (no re-encode), writes <code>left.mp4</code>+<code>right.mp4</code> (pair) or <code>stereo_sbs.mp4</code> (sbs), verifies each with <code>ffprobe</code>, slices exact <code>frame_times.csv</code> &amp; <code>imu.csv</code>, uploads <code>qa_report.json</code> <strong>last</strong>, and cleans local work files.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PART 2: OUTPUT STRUCTURE -->
+  <div class="section">
+    <div class="sec-head">
+      <div class="sec-title">2. Output Structure (GCS Destination or Local <code>--no-upload</code>)</div>
+      <div class="legend">
+        <span class="leg-item"><span class="dot" style="background:var(--chart-1);"></span>Folder</span>
+        <span class="leg-item"><span class="dot" style="background:var(--success);"></span>Atomic completion marker (uploaded last)</span>
+      </div>
+    </div>
+
+    <div class="out-grid">
+      <!-- PER-RECORDING OUTPUT -->
+      <div class="tree-card">
+        <div class="tree-title">
+          <span>Per-Recording Result Folder</span>
+          <span class="badge b-local">PASS or FAIL</span>
+        </div>
+        <div class="tree-path">&lt;dest&gt;/&lt;path_below_source&gt;/  (robocap: …/seg&lt;N&gt;/)</div>
+        <div class="tree">
+          <div class="t-row"><span class="t-name last">qa_report.json</span><span class="t-note">Verdict, fail reasons, all 15 checks, cuts, stretches, clips (uploaded last)</span></div>
+          <div class="t-row"><span class="t-name">labels.csv</span><span class="t-note">Per-2 s hands, bystander count, motion/gyro, luma, sharpness</span></div>
+          <div class="t-row"><span class="t-name">calibration.json</span><span class="t-note">Rectified/unrectified, epipolar px error, eye order</span></div>
+          <div class="t-row"><span class="t-name">source_listing.json</span><span class="t-note">Detected format + exact GCS object generations &amp; hashes</span></div>
+          <div class="t-row"><span class="t-name dir">clips/</span><span class="t-note">Present on PASS only (omitted on FAIL)</span></div>
+          <div class="t-row t-indent"><span class="t-name dir">clip_000/ … clip_NNN/</span><span class="t-note">One folder per kept ≥ 30 s piece</span></div>
+          <div class="t-row t-indent2"><span class="t-name">left.mp4 + right.mp4</span><span class="t-note">Pair rigs (MCAP, RoboCap), stream-copied</span></div>
+          <div class="t-row t-indent2"><span class="t-name">stereo_sbs.mp4</span><span class="t-note">SBS rigs (Hydra, EGO-CAM), stream-copied</span></div>
+          <div class="t-row t-indent2"><span class="t-name">frame_times.csv</span><span class="t-note">Exact ns capture timestamp per frame</span></div>
+          <div class="t-row t-indent2"><span class="t-name">imu.csv</span><span class="t-note">Time-synced SI gyro/accel (empty on EGO-CAM)</span></div>
+          <div class="t-row t-indent2"><span class="t-name">clip.json</span><span class="t-note">Bounds, eye crops, calibration, ffprobe verification</span></div>
+          <div class="t-row"><span class="t-name dir">recording/</span><span class="t-note">Copies of source metadata (session/meta/calibration.json)</span></div>
+          <div class="t-row"><span class="t-name dir">labels/</span><span class="t-note">Cached raw per-model JSONL &amp; decisions</span></div>
+          <div class="t-row"><span class="t-name dir">logs/</span><span class="t-note">processing.log, manifest.json, resolved_config.yaml</span></div>
+        </div>
+      </div>
+
+      <!-- BATCH OUTPUT -->
+      <div class="tree-card">
+        <div class="tree-title">
+          <span>Batch Summary Folder</span>
+          <span class="badge b-info">Reference QA Format</span>
+        </div>
+        <div class="tree-path">&lt;dest&gt;/_batches/&lt;batch_id&gt;/</div>
+        <div class="tree">
+          <div class="t-row"><span class="t-name">summary.csv</span><span class="t-note">1 row/recording: status, reasons, source_s, kept_s, clips, elapsed_s</span></div>
+          <div class="t-row"><span class="t-name">sheet.csv</span><span class="t-note">Reference format: Date, Headset, Rig, Status (Accepted / Partly cut / Rejected), Source/Accepted/Cut/No-video hrs, Rejection group</span></div>
+          <div class="t-row"><span class="t-name">detail.csv</span><span class="t-note">1 row per removed stretch: start/end/length (s), main reason, % share per reason</span></div>
+          <div class="t-row"><span class="t-name">sessions.txt</span><span class="t-note">Exact list of recording URLs processed in this batch</span></div>
+        </div>
+
+        <div style="margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border);">
+          <div class="tree-title" style="margin-bottom: 6px;"><span>Status &amp; Re-run Semantics</span></div>
+          <div class="tree" style="gap: 5px;">
+            <div class="t-row"><span class="t-name" style="color:var(--success);">PASS</span><span class="t-note">Technical OK + ≥ 1 kept clip ≥ 30 s</span></div>
+            <div class="t-row"><span class="t-name" style="color:var(--destructive);">FAIL</span><span class="t-note">QA rejection → report + logs written, 0 clips</span></div>
+            <div class="t-row"><span class="t-name" style="color:var(--warning);">ERROR</span><span class="t-note">Infra/model failure (exit 1) → re-run resumes</span></div>
+            <div class="t-row"><span class="t-name" style="color:var(--muted-foreground);">SKIPPED</span><span class="t-note"><code>qa_report.json</code> exists (<code>--force</code> redoes)</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rule-strip">
+      <div class="rule-item">
+        <strong>Atomic Upload Safety</strong>
+        <span><code>qa_report.json</code> is uploaded last; interrupted runs never look complete and resume cleanly.</span>
+      </div>
+      <div class="rule-item">
+        <strong>Zero Raw Video Storage</strong>
+        <span>Only index tables, 2 s JPEGs, and 1 clip MP4 at a time touch local disk; deleted after upload.</span>
+      </div>
+      <div class="rule-item">
+        <strong>Read-Only Source Bucket</strong>
+        <span>Never modifies <code>--source</code>; with <code>--no-upload</code>, writes strictly under local <code>work.directory</code>.</span>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

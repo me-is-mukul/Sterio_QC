@@ -308,8 +308,8 @@ Six-Cam,<category>,,<camera>,gs://<bucket>/<path>.mp4,<notes>
 | Egocentric QA batch | Stereo HOI pipeline | Hand and technical QC |
 |---|---|---|
 | [All checks, formats, results, models](stereo_hoi_pipeline/docs/ego_qa.md) | [Overview and usage](stereo_hoi_pipeline/README.md) | [Usage and PASS rules](hand_qc/README.md) |
-| [Decisions with the client](talking_to_mukul.md) | [Setup, model option, Docker, troubleshooting](stereo_hoi_pipeline/docs/guide.md) | [Methodology and limitations](hand_qc/docs/METHODOLOGY.md) |
-| | [Review playbook](stereo_hoi_pipeline/docs/qc_playbook.md) · [Stages and CLI](stereo_hoi_pipeline/docs/pipeline.md) | [Output file formats](hand_qc/docs/DATA_FORMAT.md) |
+| [Process flow & output diagram](stereo_hoi_pipeline/docs/ego_qa_architecture.md) ([HTML](stereo_hoi_pipeline/docs/ego_qa_architecture.html)) | [Setup, model option, Docker, troubleshooting](stereo_hoi_pipeline/docs/guide.md) | [Methodology and limitations](hand_qc/docs/METHODOLOGY.md) |
+| [Decisions with the client](talking_to_mukul.md) | [Review playbook](stereo_hoi_pipeline/docs/qc_playbook.md) · [Stages and CLI](stereo_hoi_pipeline/docs/pipeline.md) | [Output file formats](hand_qc/docs/DATA_FORMAT.md) |
 | | [Detectors](stereo_hoi_pipeline/docs/inference.md) · [Dashboard](stereo_hoi_pipeline/docs/dashboard.md) · [Data schema](stereo_hoi_pipeline/docs/data_schema.md) | |
 | | [Architecture](stereo_hoi_pipeline/docs/architecture.md) · [Reproducibility](stereo_hoi_pipeline/docs/reproducibility.md) · [Decisions](stereo_hoi_pipeline/docs/decisions.md) | |
 

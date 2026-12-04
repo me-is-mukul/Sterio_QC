@@ -61,6 +61,8 @@ The batch starts the models before the first recording, so a missing library sho
 
 ## What happens to one recording
 
+For a visual process-flow diagram and full output tree, see [ego_qa_architecture.md](ego_qa_architecture.md) (or open [ego_qa_architecture.html](ego_qa_architecture.html) in a browser).
+
 | Step | Sheet | What it does |
 |---|---|---|
 | `extract` | 1 | Lists the session and detects its format; checks the format's required files and gap-free segment numbers. Then indexes every segment from the bucket (exact listed object version): per frame its capture time, keyframe flag, size and position; IMU; calibration. No video is written. |
