@@ -428,7 +428,7 @@ def _write_batch_summary(config, project_root, storage, batch_id, sessions, rows
              folder / "summary.csv")
     for r in rows:
         log.info("  %-11s %s %s", r["status"], r["session"], ("- " + r["reasons"]) if r.get("reasons") else "")
-    if upload:
+    if upload and config.get("upload.batch_summary"):
         prefix = f"{config.get('source.processed_root')}_batches/{batch_id}/"
         try:
             for name in ("sessions.txt", "summary.csv", "sheet.csv", "detail.csv"):

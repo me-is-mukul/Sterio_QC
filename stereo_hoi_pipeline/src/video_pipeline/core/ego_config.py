@@ -43,6 +43,7 @@ _SCHEMA: dict[str, tuple[type, ...]] = {
     "source.read_chunk_mb": _N,
     "upload.enabled": (bool,),
     "upload.on_existing": (str,),
+    "upload.batch_summary": (bool,),
     "work.directory": (str,),
     "work.delete_local_files_after_upload": (bool,),
     "tools.ffmpeg": (str,),

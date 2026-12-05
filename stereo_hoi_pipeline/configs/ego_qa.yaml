@@ -32,6 +32,9 @@ upload:
   #   overwrite      process again and overwrite (needs storage.objects.delete)
   #   new_run_folder process again and write to .../<session>/runs/<run id>/
   on_existing: skip
+  # Upload each batch's summary to <dest>/_batches/<batch id>/. Turn off when many single-recording
+  # batches share one --dest and one summary is built afterwards (scripts/summarize_results.py).
+  batch_summary: true
 
 work:
   # Local working folder: <directory>/<path of the session below raw/>/. It never holds raw video:
