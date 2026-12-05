@@ -51,18 +51,23 @@ def _gcloud_token() -> str:
     return lines[-1]
 
 
-def _gcloud_credentials():
+def _gcloud_credentials(quota_project: str | None = None):
     from google.oauth2.credentials import Credentials  # noqa: PLC0415
 
     def refresh_handler(request, scopes):  # noqa: ARG001 (signature required by google-auth)
         expiry = (datetime.now(timezone.utc) + _GCLOUD_TOKEN_LIFETIME).replace(tzinfo=None)
         return _gcloud_token(), expiry
 
-    return Credentials(token=None, refresh_handler=refresh_handler)
+    # A user's gcloud token carries no project for quota/billing; without one, Vertex AI bills the gcloud
+    # CLI's own OAuth project (where the API is disabled) and answers 403 SERVICE_DISABLED.
+    return Credentials(token=None, refresh_handler=refresh_handler, quota_project_id=quota_project)
 
 
-def get_credentials(mode: str):
-    """Return (credentials, description). The description is safe to log and store."""
+def get_credentials(mode: str, quota_project: str | None = None):
+    """Return (credentials, description). The description is safe to log and store.
+
+    ``quota_project`` (normally ``gcp.project``) is the project that gcloud-token requests are billed to.
+    """
     if mode not in CREDENTIAL_MODES:
         raise ConfigError(f"'gcp.credentials' must be one of {sorted(CREDENTIAL_MODES)}, got '{mode}'.")
     if mode in {"auto", "adc"}:
@@ -78,4 +83,4 @@ def get_credentials(mode: str):
                 raise IngestionError(f"Application Default Credentials are not available: {exc}") from exc
             logger.info("No Application Default Credentials; using gcloud access tokens.")
     _gcloud_token()  # fail early with a clear message
-    return _gcloud_credentials(), "gcloud access token"
+    return _gcloud_credentials(quota_project), f"gcloud access token (quota project: {quota_project or 'none'})"

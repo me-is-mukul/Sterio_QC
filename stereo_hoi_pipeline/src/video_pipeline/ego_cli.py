@@ -284,7 +284,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         controller.set_console_level(config.get("logging.console_level"))
         environment = load_environment(project_root)
         try:
-            credentials, credentials_desc = get_credentials(config.get("gcp.credentials"))
+            credentials, credentials_desc = get_credentials(config.get("gcp.credentials"), config.get("gcp.project"))
             storage = GcsStorage(credentials, config.get("gcp.project"))
         except PipelineError as exc:
             print(f"Google Cloud credentials: {exc}", file=sys.stderr)
