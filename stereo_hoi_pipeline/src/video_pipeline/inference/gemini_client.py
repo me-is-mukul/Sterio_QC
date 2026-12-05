@@ -24,7 +24,7 @@ class GeminiProvider(InferenceProvider):
 
     def __init__(self, *, project: str, location: str, model: str, credentials, timeout_seconds: float,
                  max_retries: int, retry_backoff_seconds: float, max_output_tokens: int | None,
-                 thinking_level: str | None = None) -> None:
+                 thinking_level: str | None = None, media_resolution: str | None = None) -> None:
         from google import genai  # noqa: PLC0415
         from google.genai import types  # noqa: PLC0415
 
@@ -43,14 +43,26 @@ class GeminiProvider(InferenceProvider):
                 raise InferenceError(f"Unknown Gemini thinking_level '{thinking_level}'. "
                                      f"Known: {[m.lower() for m in types.ThinkingLevel.__members__]}") from None
             self._thinking = types.ThinkingConfig(thinking_level=level)
+        # low / medium / high: image tokens per frame (a 640x480 frame: ~260 / ~560 / ~1,100). None = model default.
+        self._media_resolution = None
+        if media_resolution:
+            try:
+                self._media_resolution = types.MediaResolution[f"MEDIA_RESOLUTION_{media_resolution.upper()}"]
+            except KeyError:
+                raise InferenceError(f"Unknown Gemini media_resolution '{media_resolution}'. "
+                                     "Known: low, medium, high") from None
         self._client = genai.Client(
             vertexai=True, project=project, location=location, credentials=credentials,
             http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)),
         )
 
     def describe(self) -> dict[str, Any]:
-        return {"provider": self.name, "model": self._model, "project": self._project, "location": self._location,
-                "thinking_level": self._thinking.thinking_level.name.lower() if self._thinking else None}
+        described = {"provider": self.name, "model": self._model, "project": self._project, "location": self._location,
+                     "thinking_level": self._thinking.thinking_level.name.lower() if self._thinking else None}
+        if self._media_resolution is not None:
+            # Only when set, so labels cached before this option existed stay valid.
+            described["media_resolution"] = self._media_resolution.name.removeprefix("MEDIA_RESOLUTION_").lower()
+        return described
 
     def model_info(self) -> ModelInfo:
         try:
@@ -83,6 +95,7 @@ class GeminiProvider(InferenceProvider):
             response_mime_type="application/json",
             response_json_schema=dict(request.response_schema) if request.response_schema else None,
             thinking_config=self._thinking,
+            media_resolution=self._media_resolution,
         )
         last_error = ""
         started = time.perf_counter()

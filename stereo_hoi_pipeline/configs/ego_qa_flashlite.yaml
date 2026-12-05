@@ -1,0 +1,28 @@
+# OPTIONAL, BILLED: like ego_qa_gemini.yaml, but with the cheaper Gemini Flash-Lite at LOW image resolution
+# (the setup the reference comparison used: ~270 input tokens per image instead of ~1,100).
+#
+#   python scripts/run_gcs_batch.py --config configs/ego_qa_flashlite.yaml --source gs://... --dest gs://...
+#
+# Everything runs in asia-south1 (same region as the buckets and VMs). Each label row records the tokens
+# the call used, and the log prints the totals per recording.
+# `models` replaces the default models as a whole.
+
+models:
+  gemini:
+    provider: gemini
+    model: gemini-3.5-flash-lite
+    location: asia-south1
+    project: datadensity-qc        # Gemini calls are billed here; the buckets stay on gcp.project (datadensity)
+    media_resolution: low
+    concurrency: 8
+    provides: [hands, activity, content]
+
+inference:
+  frame_prompt: ego-qa-frame-v2
+
+content:
+  enabled: true
+
+cropping:
+  min_models_per_decision: 1
+  require_idle_for_no_hands: false

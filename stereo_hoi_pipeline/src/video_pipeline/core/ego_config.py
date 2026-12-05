@@ -280,6 +280,10 @@ def validate_ego_config(data: Mapping[str, Any]) -> None:
             check(isinstance(spec.get("model"), str) and bool(spec.get("model")), f"'models.{key}.model' is required for gemini")
             check(isinstance(spec.get("location"), str) and bool(spec.get("location")),
                   f"'models.{key}.location' is required for gemini")
+            check(spec.get("project") is None or (isinstance(spec.get("project"), str) and bool(spec.get("project"))),
+                  f"'models.{key}.project' must be a project id (or left out: gcp.project)")
+            check(spec.get("media_resolution") in (None, "low", "medium", "high"),
+                  f"'models.{key}.media_resolution' must be low, medium or high")
         if "content" in provides:
             content_models.append(key)
             check(provider not in LOCAL_PROVIDERS, f"'models.{key}': the content model must be a vision-language model")

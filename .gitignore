@@ -36,7 +36,7 @@ stereo_hoi_pipeline/outputs/*
 !stereo_hoi_pipeline/outputs/.gitkeep
 # Session lists for run_gcs_batch.py (private bucket paths)
 sessions*.txt
-
+implementation.md
 # Hand QC: downloaded videos, results, and real clip lists (they contain private links)
 hand_qc/videos/
 hand_qc/outputs/

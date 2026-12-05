@@ -101,6 +101,17 @@ class FrameLabeller:
         pass
 
 
+USAGE_FIELDS = ("prompt_token_count", "candidates_token_count", "thoughts_token_count")
+
+
+def _usage(raw: Any) -> dict[str, Any]:
+    """{"usage": {...}} with the token counts a provider reported (Gemini: usage_metadata), else {}."""
+    meta = raw.get("usage_metadata") if isinstance(raw, Mapping) else None
+    if not isinstance(meta, Mapping):
+        return {}
+    return {"usage": {k: int(meta.get(k) or 0) for k in USAGE_FIELDS}}
+
+
 class VlmLabeller(FrameLabeller):
     def __init__(self, key: str, provides: Sequence[str], concurrency: int, provider: InferenceProvider,
                  prompt: PromptTemplate, temperature: float) -> None:
@@ -119,11 +130,12 @@ class VlmLabeller(FrameLabeller):
         except InferenceError as exc:
             return {"status": "failed", "error": str(exc)[:500], "latency_s": round(time.perf_counter() - started, 3)}
         labels, errors = validate_answer(response.text, schema)
+        usage = _usage(response.raw)
         if labels is None:
             return {"status": "invalid", "error": "; ".join(errors), "answer": response.text[:500],
-                    "latency_s": round(response.latency_seconds, 3), "attempts": response.attempts}
+                    "latency_s": round(response.latency_seconds, 3), "attempts": response.attempts, **usage}
         return {"status": STATUS_OK, "labels": labels, "latency_s": round(response.latency_seconds, 3),
-                "attempts": response.attempts}
+                "attempts": response.attempts, **usage}
 
     def label(self, sample: Sample) -> dict[str, Any]:
         image = sample.image.read_bytes()
@@ -265,9 +277,12 @@ def build_provider(spec: Mapping[str, Any], *, inference: Mapping[str, Any], env
     common = dict(timeout_seconds=inference["timeout_seconds"], max_retries=inference["max_retries"],
                   retry_backoff_seconds=inference["retry_backoff_seconds"])
     if provider == "gemini":
-        return GeminiProvider(project=gcp_project, location=spec["location"], model=spec["model"],
-                              credentials=credentials_factory(), max_output_tokens=inference["max_output_tokens"],
-                              thinking_level=spec.get("thinking_level"), **common)
+        # models.<key>.project: the project Vertex AI calls are billed to (default gcp.project, which storage uses).
+        return GeminiProvider(project=spec.get("project") or gcp_project, location=spec["location"],
+                              model=spec["model"], credentials=credentials_factory(),
+                              max_output_tokens=inference["max_output_tokens"],
+                              thinking_level=spec.get("thinking_level"),
+                              media_resolution=spec.get("media_resolution"), **common)
     if provider == "env":
         provider = (environment.get("INFERENCE_PROVIDER") or "").strip()
         if provider not in {"ollama", "openai_compatible"}:
@@ -382,6 +397,13 @@ def label_samples(labeller: FrameLabeller, samples: Sequence[Sample], cache_path
                     done += 1
                     if done % progress_every == 0:
                         logger.info("Model '%s': %d/%d labelled", labeller.key, done, len(todo))
+    new_rows = [results[s.index] for s in todo if "usage" in results.get(s.index, {})]
+    if new_rows:
+        totals = {k: sum(r["usage"].get(k, 0) for r in new_rows) for k in USAGE_FIELDS}
+        logger.info("Model '%s': tokens for %d new answers: input %d (%.0f per frame), output %d, thinking %d",
+                    labeller.key, len(new_rows), totals["prompt_token_count"],
+                    totals["prompt_token_count"] / len(new_rows), totals["candidates_token_count"],
+                    totals["thoughts_token_count"])
     failed = [i for i, r in results.items() if r.get("status") != STATUS_OK]
     ratio = len(failed) / len(samples) if samples else 0.0
     if ratio > max_failure_ratio:
