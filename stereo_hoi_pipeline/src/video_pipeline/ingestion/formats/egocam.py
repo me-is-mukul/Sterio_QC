@@ -15,8 +15,6 @@ report says so.
 
 from __future__ import annotations
 
-import csv
-import io
 import logging
 import struct
 import time
@@ -33,6 +31,7 @@ from video_pipeline.ingestion.formats.base import (
     RecordingReader,
     check,
     contiguous_checks,
+    csv_reader,
     empty_table,
     frame_table,
     load_summary,
@@ -136,7 +135,7 @@ class EgoCamLiveReader(_EgoCam):
         obj = self.listing.files["frame_map.csv"]
         rows: dict[int, list[tuple[int, int, int]]] = {}
         with self.open(obj) as raw:
-            reader = csv.reader(io.TextIOWrapper(raw, encoding="utf-8", newline=""))
+            reader = csv_reader(raw, "frame_map.csv")
             header = next(reader)
             i_seg, i_frame = header.index("segment"), header.index("frame_in_segment")
             i_t, i_seq = header.index("host_recv_us"), header.index("capture_seq")

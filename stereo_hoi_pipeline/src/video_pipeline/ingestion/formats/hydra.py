@@ -16,8 +16,6 @@ Two layouts are supported:
 
 from __future__ import annotations
 
-import csv
-import io
 import logging
 import math
 import time
@@ -32,6 +30,7 @@ from video_pipeline.core.errors import IngestionError
 from video_pipeline.ingestion.formats.base import (
     RecordingReader,
     contiguous_checks,
+    csv_reader,
     empty_table,
     file_checks,
     frame_table,
@@ -72,7 +71,7 @@ class HydraReader(RecordingReader):
     # --- CSV index parsing (shared between flat and chunked layouts) -------------------------------
     def _open_csv(self, obj):
         raw = self.open(obj)
-        return raw, csv.reader(io.TextIOWrapper(raw, encoding="utf-8", newline=""))
+        return raw, csv_reader(raw, Path(obj.name).name)
 
     def _parse_csv_index(self, frames_obj, meta_obj, imu_obj) -> dict[str, np.ndarray]:
         raw, reader = self._open_csv(frames_obj)

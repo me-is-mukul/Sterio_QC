@@ -19,6 +19,8 @@ Layouts:
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import logging
 import shutil
@@ -62,6 +64,26 @@ def contiguous_checks(numbers: Sequence[int], first: int, first_name: str) -> li
 def file_checks(present: Mapping[str, Any], names: Iterable[str]) -> list[dict[str, Any]]:
     return [check(f"file_present:{n}", n in present, f"{n} present" if n in present else f"{n} missing")
             for n in names]
+
+
+def csv_reader(raw, name: str = "CSV") -> Iterator[list[str]]:
+    """csv.reader over a binary stream that skips lines holding NUL bytes. A recorder that stops before
+    flushing can leave a CSV ending in zero padding (seen: 148 KB of NULs at the end of h265_imu.csv),
+    which csv.reader rejects as one oversized field. Only those lines are dropped, and the count is logged."""
+    dropped = 0
+
+    def lines() -> Iterator[str]:
+        nonlocal dropped
+        for line in io.TextIOWrapper(raw, encoding="utf-8", newline=""):
+            if "\x00" in line:
+                dropped += 1
+                continue
+            yield line
+
+    yield from csv.reader(lines())
+    if dropped:
+        logger.warning("%s: skipped %d line(s) of zero-byte padding (recording not flushed when it stopped)",
+                       name, dropped)
 
 
 def empty_table() -> np.ndarray:
