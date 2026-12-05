@@ -56,6 +56,14 @@ class GeminiProvider(InferenceProvider):
         try:
             model = self._client.models.get(model=self._model)
         except Exception as exc:  # noqa: BLE001
+            if getattr(exc, "code", None) == 403:
+                # Reading model metadata needs serviceusage.services.use on the project, which
+                # roles/aiplatform.user alone (enough for generate_content) does not give a user account.
+                # Only the version string is lost; the preflight's real request still checks access.
+                logger.warning("Gemini model metadata not readable (%s); recording the model without its "
+                               "version. Access is checked by the first real request.", str(exc)[:160])
+                return ModelInfo(provider=self.name, model=self._model, digest=f"vertex:{self._model}@unknown",
+                                 runtime_version="vertex-ai", details={"name": self._model, "version": None})
             raise InferenceError(
                 f"Gemini model '{self._model}' is not available in {self._project}/{self._location}: {exc}. "
                 "Check that the Vertex AI API is enabled and the account has roles/aiplatform.user."
