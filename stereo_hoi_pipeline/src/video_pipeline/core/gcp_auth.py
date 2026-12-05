@@ -83,4 +83,4 @@ def get_credentials(mode: str, quota_project: str | None = None):
                 raise IngestionError(f"Application Default Credentials are not available: {exc}") from exc
             logger.info("No Application Default Credentials; using gcloud access tokens.")
     _gcloud_token()  # fail early with a clear message
-    return _gcloud_credentials(quota_project), f"gcloud access token (quota project: {quota_project or 'none'})"
+    return _gcloud_credentials(quota_project), "gcloud access token" + (f", billed to {quota_project}" if quota_project else "")

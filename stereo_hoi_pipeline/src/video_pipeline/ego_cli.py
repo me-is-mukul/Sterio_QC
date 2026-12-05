@@ -284,8 +284,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         controller.set_console_level(config.get("logging.console_level"))
         environment = load_environment(project_root)
         try:
-            credentials, credentials_desc = get_credentials(config.get("gcp.credentials"), config.get("gcp.project"))
+            credentials, credentials_desc = get_credentials(config.get("gcp.credentials"))
             storage = GcsStorage(credentials, config.get("gcp.project"))
+            if credentials_desc.startswith("gcloud"):
+                # Vertex AI needs a quota project for a user's gcloud token; Cloud Storage must not get one
+                # (it would then also need serviceusage.services.use). So the models get their own copy.
+                credentials, credentials_desc = get_credentials(config.get("gcp.credentials"),
+                                                                config.get("gcp.project"))
+                credentials_desc = f"{credentials_desc} (billing project used for the models only)"
         except PipelineError as exc:
             print(f"Google Cloud credentials: {exc}", file=sys.stderr)
             return EXIT_USAGE
